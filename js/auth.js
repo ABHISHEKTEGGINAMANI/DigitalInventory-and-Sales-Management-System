@@ -22,11 +22,10 @@ class AuthManager {
       developer: {
         isConfigured: false,
         developerId: "",
-        passwordHash: "",
         name: "Developer",
         recoveryEmail: this.RECOVERY_EMAIL,
-        recoveryCode: null,
-        recoveryExpiresAt: 0,
+        pendingUniqueId: null,
+        pendingExpiresAt: 0,
         emailjs: { ...this.DEFAULT_EMAILJS }
       },
       users: [],
@@ -206,55 +205,59 @@ class AuthManager {
     return otp;
   }
 
-  async setupDeveloperOnce({ developerId, password, confirmPassword, emailjs = {} }) {
+  async sendDeveloperUniqueId(emailInput) {
+    const cleanEmail = (emailInput || "").trim().toLowerCase();
+    if (!cleanEmail) {
+      return { ok: false, error: "Please enter the Developer Email ID." };
+    }
+    if (cleanEmail !== this.RECOVERY_EMAIL.toLowerCase()) {
+      return { ok: false, error: "Entered email does not match the authorized Developer Email ID." };
+    }
+
     const vault = this.getVault();
-    if (vault.developer.isConfigured) {
-      return { ok: false, error: "Developer ID and Password have already been created (one-time setup complete)." };
+    const ejs = vault.developer.emailjs || {};
+    if (!this.isEmailJsConfigured(ejs)) {
+      return { ok: false, error: "Email delivery service is not configured." };
     }
-    const cleanId = (developerId || "").trim().toUpperCase();
-    if (cleanId.length < 3) {
-      return { ok: false, error: "Developer ID must be at least 3 characters." };
+
+    const uniqueId = this.generateUniqueDeveloperId();
+    try {
+      await this.sendViaEmailJs(ejs, this.buildEmailJsParams(uniqueId, this.RECOVERY_EMAIL, {
+        toName: "Developer",
+        uniqueId,
+        message: `Your ApexFlow Developer Unique ID is: ${uniqueId} (valid for 10 minutes).`
+      }));
+      vault.developer.pendingUniqueId = uniqueId;
+      vault.developer.pendingExpiresAt = Date.now() + 10 * 60 * 1000;
+      this.saveVault(vault);
+      return { ok: true, emailed: true };
+    } catch (err) {
+      return { ok: false, error: `Email delivery failed: ${err.message || err.text || "Could not send Unique ID to Developer email."}` };
     }
-    if (!password || password.length < 4) {
-      return { ok: false, error: "Password must be at least 4 characters." };
+  }
+
+  verifyDeveloperUniqueId(uniqueIdInput) {
+    const vault = this.getVault();
+    const normalize = s => String(s || "").trim().toUpperCase().replace(/\s+/g, "");
+    const bare = s => s.replace(/^DEV-/, "");
+    const cleanInput = normalize(uniqueIdInput);
+    const storedId = normalize(vault.developer.pendingUniqueId);
+
+    if (!storedId) {
+      return { ok: false, error: "Request a Unique ID with your Developer Email ID first." };
     }
-    if (password !== confirmPassword) {
-      return { ok: false, error: "Passwords do not match." };
+    if (!cleanInput || (cleanInput !== storedId && bare(cleanInput) !== bare(storedId))) {
+      return { ok: false, error: "Invalid Unique ID. Check the Unique ID sent to your Developer email." };
+    }
+    if (Date.now() > (vault.developer.pendingExpiresAt || 0)) {
+      return { ok: false, error: "Unique ID expired (10 min limit). Send a new Unique ID to your email." };
     }
 
     vault.developer.isConfigured = true;
-    vault.developer.developerId = cleanId;
-    vault.developer.passwordHash = await this.hashSecret(password);
-    vault.developer.recoveryEmail = this.RECOVERY_EMAIL;
-    if (emailjs.serviceId || emailjs.templateId || emailjs.publicKey) {
-      vault.developer.emailjs = {
-        serviceId: (emailjs.serviceId || "").trim() || this.DEFAULT_EMAILJS.serviceId,
-        templateId: (emailjs.templateId || "").trim(),
-        publicKey: (emailjs.publicKey || "").trim()
-      };
-    }
+    vault.developer.developerId = storedId;
+    vault.developer.pendingUniqueId = null;
+    vault.developer.pendingExpiresAt = 0;
     this.saveVault(vault);
-
-    this.setSession({
-      role: "developer",
-      id: cleanId,
-      name: "Developer",
-      loginAt: new Date().toISOString()
-    });
-    return { ok: true };
-  }
-
-  async loginDeveloper({ developerId, password }) {
-    const vault = this.getVault();
-    if (!vault.developer.isConfigured) {
-      return { ok: false, error: "Complete the one-time Developer ID & Password setup first." };
-    }
-    const cleanId = (developerId || "").trim().toUpperCase();
-    const storedId = (vault.developer.developerId || "").trim().toUpperCase();
-    const hash = await this.hashSecret(password || "");
-    if (cleanId !== storedId || hash !== vault.developer.passwordHash) {
-      return { ok: false, error: "Invalid Developer ID or Password." };
-    }
 
     this.setSession({
       role: "developer",
@@ -262,7 +265,7 @@ class AuthManager {
       name: "Developer",
       loginAt: new Date().toISOString()
     });
-    return { ok: true };
+    return { ok: true, developerId: storedId };
   }
 
   isEmailJsConfigured(ejs = this.getVault().developer.emailjs) {
@@ -290,7 +293,7 @@ class AuthManager {
       code: code,
       passcode: code,
       otp: code,
-      message: extra.message || `Your ApexFlow one-time Developer recovery code is: ${code} (valid for 10 minutes).`,
+      message: extra.message || `Your ApexFlow Unique ID is: ${code} (valid for 10 minutes).`,
       app_name: "ApexFlow",
       expires_minutes: "10",
       time: "10 minutes"
@@ -320,99 +323,6 @@ class AuthManager {
       }
     }
     throw new Error(restErr || `HTTP ${res.status}`);
-  }
-
-  async sendDeveloperRecoveryCode(emailInput, emailjsOverride = {}) {
-    const cleanEmail = (emailInput || "").trim().toLowerCase();
-    if (cleanEmail !== this.RECOVERY_EMAIL.toLowerCase()) {
-      return { ok: false, error: "Entered email does not match the registered Developer recovery Gmail." };
-    }
-
-    const vault = this.getVault();
-    if (emailjsOverride.serviceId || emailjsOverride.templateId || emailjsOverride.publicKey) {
-      vault.developer.emailjs = {
-        serviceId: (emailjsOverride.serviceId || vault.developer.emailjs?.serviceId || this.DEFAULT_EMAILJS.serviceId).trim(),
-        templateId: (emailjsOverride.templateId || vault.developer.emailjs?.templateId || "").trim(),
-        publicKey: (emailjsOverride.publicKey || vault.developer.emailjs?.publicKey || "").trim()
-      };
-      this.saveVault(vault);
-    }
-
-    const ejs = vault.developer.emailjs || {};
-    if (!this.isEmailJsConfigured(ejs)) {
-      return {
-        ok: false,
-        error: "EmailJS relay is not configured. Enter your Template ID and Public Key (Service ID: service_nfs7ikt) to send recovery codes via Gmail."
-      };
-    }
-
-    const code = this.generateRecoveryCode();
-
-    try {
-      await this.sendViaEmailJs(ejs, this.buildEmailJsParams(code, this.RECOVERY_EMAIL));
-      vault.developer.recoveryCode = code;
-      vault.developer.recoveryExpiresAt = Date.now() + 10 * 60 * 1000;
-      this.saveVault(vault);
-      return { ok: true, emailed: true };
-    } catch (err) {
-      return { ok: false, error: `EmailJS delivery failed: ${err.message || err.text || "Check EmailJS Service ID, Template ID, and Public Key."}` };
-    }
-  }
-
-  async testEmailJsRelay() {
-    if (!this.requireDeveloper("testing EmailJS relay")) return false;
-    const vault = this.getVault();
-    const ejs = vault.developer.emailjs || {};
-    if (!this.isEmailJsConfigured(ejs)) {
-      if (window.notifications) window.notifications.warning("Missing Keys", "Enter and save EmailJS Service ID, Template ID, and Public Key first.");
-      return false;
-    }
-    try {
-      await this.sendViaEmailJs(ejs, this.buildEmailJsParams("TEST-123456", this.RECOVERY_EMAIL));
-      if (window.notifications) window.notifications.success("EmailJS Relay Working", "Test recovery email sent to your registered Developer Gmail.");
-      return true;
-    } catch (err) {
-      if (window.notifications) window.notifications.danger("EmailJS Test Failed", err.message || err.text || "Could not send test email.");
-      return false;
-    }
-  }
-
-  async resetDeveloperCredentials({ code, newDeveloperId, newPassword, confirmPassword }) {
-    const vault = this.getVault();
-    const normalizeCode = s => String(s || "").trim().toUpperCase().replace(/\s+/g, "").replace(/^REC-/, "");
-    const cleanCode = normalizeCode(code);
-    const storedCode = normalizeCode(vault.developer.recoveryCode);
-    if (!storedCode || cleanCode !== storedCode) {
-      return { ok: false, error: "Invalid recovery code. Please check the 6-digit code sent to your Gmail." };
-    }
-    if (Date.now() > vault.developer.recoveryExpiresAt) {
-      return { ok: false, error: "Recovery code expired (10 min limit). Request a new code." };
-    }
-    const cleanId = (newDeveloperId || "").trim().toUpperCase();
-    if (cleanId.length < 3) {
-      return { ok: false, error: "New Developer ID must be at least 3 characters." };
-    }
-    if (!newPassword || newPassword.length < 4) {
-      return { ok: false, error: "New Password must be at least 4 characters." };
-    }
-    if (newPassword !== confirmPassword) {
-      return { ok: false, error: "New Passwords do not match." };
-    }
-
-    vault.developer.isConfigured = true;
-    vault.developer.developerId = cleanId;
-    vault.developer.passwordHash = await this.hashSecret(newPassword);
-    vault.developer.recoveryCode = null;
-    vault.developer.recoveryExpiresAt = 0;
-    this.saveVault(vault);
-
-    this.setSession({
-      role: "developer",
-      id: cleanId,
-      name: "Developer",
-      loginAt: new Date().toISOString()
-    });
-    return { ok: true };
   }
 
   async loginUser({ uniqueId, email = "", password = "" }) {
@@ -796,22 +706,12 @@ class AuthManager {
   }
 
   renderAuthGateState() {
-    const vault = this.getVault();
-    const setupBox = document.getElementById("dev-onetime-setup-box");
-    const signinBox = document.getElementById("dev-signin-box");
-    const recBox = document.getElementById("dev-recovery-box");
-
-    if (!vault.developer.isConfigured) {
-      if (setupBox) setupBox.style.display = "block";
-      if (signinBox) signinBox.style.display = "none";
-      if (recBox) recBox.style.display = "none";
-      const setupDevId = document.getElementById("setup-dev-id");
-      if (setupDevId && !setupDevId.value) setupDevId.value = this.generateUniqueDeveloperId();
-    } else {
-      if (setupBox) setupBox.style.display = "none";
-      if (signinBox) signinBox.style.display = "block";
-      if (recBox) recBox.style.display = "none";
-    }
+    const devErr = document.getElementById("auth-dev-error");
+    const devStatus = document.getElementById("dev-login-status");
+    const devVerifyForm = document.getElementById("form-dev-verify-unique-id");
+    if (devErr) devErr.classList.remove("visible");
+    if (devStatus) devStatus.classList.remove("visible");
+    if (devVerifyForm) devVerifyForm.style.display = "none";
   }
 
   initAuthUI() {
@@ -937,112 +837,49 @@ class AuthManager {
       const el = document.getElementById("user-rec-new-id");
       if (el) el.value = this.generateUniqueUserId();
     });
-    document.getElementById("btn-gen-setup-dev-id")?.addEventListener("click", () => {
-      const el = document.getElementById("setup-dev-id");
-      if (el) el.value = this.generateUniqueDeveloperId();
-    });
-    document.getElementById("btn-gen-rec-dev-id")?.addEventListener("click", () => {
-      const el = document.getElementById("rec-new-dev-id");
-      if (el) el.value = this.generateUniqueDeveloperId();
-    });
     document.getElementById("btn-gen-new-user-id")?.addEventListener("click", () => {
       const el = document.getElementById("dev-new-user-id");
       if (el) el.value = this.generateUniqueUserId();
     });
 
-    // Developer One-Time Setup Form
-    const formDevSetup = document.getElementById("form-dev-setup");
-    const setupErr = document.getElementById("auth-dev-setup-error");
-    formDevSetup?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (setupErr) setupErr.classList.remove("visible");
-      const res = await this.setupDeveloperOnce({
-        developerId: document.getElementById("setup-dev-id").value,
-        password: document.getElementById("setup-dev-pass").value,
-        confirmPassword: document.getElementById("setup-dev-pass-confirm").value
-      });
-      if (!res.ok) {
-        if (setupErr) { setupErr.textContent = res.error; setupErr.classList.add("visible"); }
-        return;
-      }
-      formDevSetup.reset();
-      if (window.notifications) window.notifications.success("Developer Account Created", "One-time setup complete. Full Developer access unlocked.");
-      if (window.onAuthSessionStarted) window.onAuthSessionStarted();
-    });
-
-    // Developer Sign-In Form
-    const formDevLogin = document.getElementById("form-dev-login");
+    // Developer Access: Step 1 - Send Unique ID to Developer Email
+    const formDevSendId = document.getElementById("form-dev-send-unique-id");
+    const formDevVerifyId = document.getElementById("form-dev-verify-unique-id");
     const devErr = document.getElementById("auth-dev-error");
-    formDevLogin?.addEventListener("submit", async (e) => {
+    const devStatus = document.getElementById("dev-login-status");
+
+    formDevSendId?.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (devErr) devErr.classList.remove("visible");
-      const res = await this.loginDeveloper({
-        developerId: document.getElementById("login-dev-id").value,
-        password: document.getElementById("login-dev-password").value
-      });
+      if (devStatus) devStatus.classList.remove("visible");
+      const email = document.getElementById("dev-login-email").value;
+      const res = await this.sendDeveloperUniqueId(email);
       if (!res.ok) {
         if (devErr) { devErr.textContent = res.error; devErr.classList.add("visible"); }
         return;
       }
-      formDevLogin.reset();
-      if (window.notifications) window.notifications.success("Developer Access Active", "Developer section & Vault unlocked.");
-      if (window.onAuthSessionStarted) window.onAuthSessionStarted();
+      if (formDevVerifyId) {
+        formDevVerifyId.style.display = "block";
+        document.getElementById("dev-verify-unique-id")?.focus();
+      }
+      if (devStatus) {
+        devStatus.innerHTML = "Unique Developer ID sent to your authorized Developer email (valid for 10 minutes). Enter the Unique ID below to unlock Developer access.";
+        devStatus.classList.add("visible");
+      }
     });
 
-    // Forgot Developer ID / Password Toggle
-    const signinBox = document.getElementById("dev-signin-box");
-    const recBox = document.getElementById("dev-recovery-box");
-    document.getElementById("btn-dev-forgot")?.addEventListener("click", () => {
-      if (signinBox) signinBox.style.display = "none";
-      if (recBox) recBox.style.display = "block";
-    });
-    document.getElementById("btn-dev-back-signin")?.addEventListener("click", () => {
-      if (recBox) recBox.style.display = "none";
-      if (signinBox) signinBox.style.display = "block";
-    });
-
-    // Send Unique Recovery Code to Gmail
-    const formSendCode = document.getElementById("form-dev-send-code");
-    const recStatus = document.getElementById("dev-recovery-status");
-    const recErr = document.getElementById("dev-recovery-error");
-    const recStep2 = document.getElementById("form-dev-reset-creds");
-    formSendCode?.addEventListener("submit", async (e) => {
+    // Developer Access: Step 2 - Verify Unique ID & Permit Developer
+    formDevVerifyId?.addEventListener("submit", (e) => {
       e.preventDefault();
-      if (recErr) recErr.classList.remove("visible");
-      if (recStatus) recStatus.classList.remove("visible");
-      const email = document.getElementById("rec-dev-email").value;
-      const res = await this.sendDeveloperRecoveryCode(email);
+      if (devErr) devErr.classList.remove("visible");
+      const res = this.verifyDeveloperUniqueId(document.getElementById("dev-verify-unique-id").value);
       if (!res.ok) {
-        if (recErr) { recErr.textContent = res.error; recErr.classList.add("visible"); }
+        if (devErr) { devErr.textContent = res.error; devErr.classList.add("visible"); }
         return;
       }
-      if (recStep2) {
-        recStep2.style.display = "block";
-        const newDevInp = document.getElementById("rec-new-dev-id");
-        if (newDevInp && !newDevInp.value) newDevInp.value = this.generateUniqueDeveloperId();
-      }
-      if (recStatus) {
-        recStatus.innerHTML = "Unique recovery code sent via EmailJS to your registered Developer Gmail (valid for 10 minutes). Check your inbox and enter it below.";
-        recStatus.classList.add("visible");
-      }
-    });
-
-    // Verify Code & Change Developer ID + Password
-    recStep2?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (recErr) recErr.classList.remove("visible");
-      const res = await this.resetDeveloperCredentials({
-        code: document.getElementById("rec-code-input").value,
-        newDeveloperId: document.getElementById("rec-new-dev-id").value,
-        newPassword: document.getElementById("rec-new-dev-pass").value,
-        confirmPassword: document.getElementById("rec-new-dev-pass-confirm").value
-      });
-      if (!res.ok) {
-        if (recErr) { recErr.textContent = res.error; recErr.classList.add("visible"); }
-        return;
-      }
-      recStep2.reset();
-      if (window.notifications) window.notifications.success("Credentials Updated", "Developer ID & Password changed. Signed in with full access.");
+      formDevSendId?.reset();
+      formDevVerifyId.reset();
+      if (window.notifications) window.notifications.success("Developer Access Permitted", `Verified Unique ID (${res.developerId}). Developer Vault unlocked.`);
       if (window.onAuthSessionStarted) window.onAuthSessionStarted();
     });
 

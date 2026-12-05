@@ -181,112 +181,32 @@
         </div>
       </div>
 
-      <!-- DEVELOPER ONE-TIME SETUP / LOGIN / RECOVERY PANEL -->
+      <!-- DEVELOPER EMAIL & UNIQUE ID ACCESS PANEL -->
       <div class="auth-panel" id="auth-panel-developer">
-        <!-- 1. One-Time Setup (visible only before Developer ID & Password are created) -->
-        <div id="dev-onetime-setup-box">
-          <div class="dev-access-banner">
-            <strong>One-Time Developer Setup:</strong> Create your permanent Developer ID and Password. This setup
-            screen runs only once. Recovery is bound to your registered Developer Gmail.
-          </div>
-          <div class="auth-error" id="auth-dev-setup-error"></div>
-          <form id="form-dev-setup">
-            <div class="form-group">
-              <label class="form-label">Create Developer ID *</label>
-              <div style="display:flex; gap:0.5rem;">
-                <input type="text" class="form-control" id="setup-dev-id" placeholder="e.g. DEV-A1B2C3"
-                  style="font-family:var(--font-mono); text-transform:uppercase;" required>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-gen-setup-dev-id"
-                  title="Generate new unique Developer ID">Generate</button>
-              </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Create Password *</label>
-              <input type="password" class="form-control" id="setup-dev-pass" placeholder="Min 4 characters" required>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Confirm Password *</label>
-              <input type="password" class="form-control" id="setup-dev-pass-confirm" placeholder="Re-enter password"
-                required>
-            </div>
-            <button type="submit" class="btn btn-primary" style="width:100%;">Create Developer Account &amp;
-              Enter</button>
-          </form>
+        <div class="dev-access-banner">
+          <strong>Developer Access:</strong> Enter your authorized Developer Email ID to receive a <strong>Unique ID</strong> via email, then enter that Unique ID below to permit Developer access.
         </div>
+        <div class="auth-error" id="auth-dev-error"></div>
+        <div class="auth-warning-box" id="dev-login-status"></div>
 
-        <!-- 2. Developer Sign-In (after one-time setup) -->
-        <div id="dev-signin-box" style="display:none;">
-          <div class="auth-error" id="auth-dev-error"></div>
-          <form id="form-dev-login">
-            <div class="form-group">
-              <label class="form-label">Developer ID *</label>
-              <input type="text" class="form-control" id="login-dev-id" placeholder="Enter your Developer ID" required>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Developer Password *</label>
-              <input type="password" class="form-control" id="login-dev-password" placeholder="Enter your Password"
-                required>
-            </div>
-            <button type="submit" class="btn btn-primary" style="width:100%;">Sign In as Developer</button>
-          </form>
-          <div class="auth-divider-toggle">
-            Forgot Developer ID or Password?
-            <button type="button" class="auth-link-btn" id="btn-dev-forgot">Recover via Developer Gmail</button>
+        <form id="form-dev-send-unique-id" style="margin-bottom:1rem;">
+          <div class="form-group">
+            <label class="form-label">Developer Email ID *</label>
+            <input type="email" class="form-control" id="dev-login-email"
+              placeholder="Enter authorized Developer Email ID" required>
           </div>
-        </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Send Unique ID to Email</button>
+        </form>
 
-        <!-- 3. Gmail Recovery Flow -->
-        <div id="dev-recovery-box" style="display:none;">
-          <div class="auth-info-box">
-            Enter your registered recovery Gmail address to generate and send a 10-minute one-time verification code to
-            change your Developer ID and Password.
+        <form id="form-dev-verify-unique-id"
+          style="display:none; border-top:1px solid var(--border-subtle); padding-top:1rem;">
+          <div class="form-group">
+            <label class="form-label">Unique ID (sent to your email) *</label>
+            <input type="text" class="form-control" id="dev-verify-unique-id" placeholder="e.g. DEV-A1B2C3"
+              style="font-family:var(--font-mono); text-transform:uppercase;" required>
           </div>
-          <div class="auth-error" id="dev-recovery-error"></div>
-          <div class="auth-warning-box" id="dev-recovery-status"></div>
-
-          <form id="form-dev-send-code" style="margin-bottom:1rem;">
-            <div class="form-group">
-              <label class="form-label">Recovery Gmail Address *</label>
-              <input type="email" class="form-control" id="rec-dev-email" placeholder="Enter registered recovery Gmail"
-                required>
-            </div>
-            <button type="submit" class="btn btn-secondary" style="width:100%;">Send Unique Recovery Code</button>
-          </form>
-
-          <form id="form-dev-reset-creds"
-            style="display:none; border-top:1px solid var(--border-subtle); padding-top:1rem;">
-            <div class="form-group">
-              <label class="form-label">Unique Recovery Code *</label>
-              <input type="text" class="form-control" id="rec-code-input" placeholder="Enter 6-digit code from Gmail"
-                style="font-family:var(--font-mono); text-transform:uppercase;" required>
-            </div>
-            <div class="form-group">
-              <label class="form-label">New Developer ID *</label>
-              <div style="display:flex; gap:0.5rem;">
-                <input type="text" class="form-control" id="rec-new-dev-id" placeholder="e.g. DEV-A1B2C3"
-                  style="font-family:var(--font-mono); text-transform:uppercase;" required>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-gen-rec-dev-id"
-                  title="Generate new unique Developer ID">Generate</button>
-              </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label">New Password *</label>
-              <input type="password" class="form-control" id="rec-new-dev-pass" placeholder="Min 4 characters" required>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Confirm New Password *</label>
-              <input type="password" class="form-control" id="rec-new-dev-pass-confirm"
-                placeholder="Re-enter new password" required>
-            </div>
-            <button type="submit" class="btn btn-primary" style="width:100%;">Verify Code &amp; Update
-              Credentials</button>
-          </form>
-
-          <div class="auth-divider-toggle">
-            Remembered your credentials?
-            <button type="button" class="auth-link-btn" id="btn-dev-back-signin">Back to Developer Sign In</button>
-          </div>
-        </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Verify Unique ID &amp; Enter</button>
+        </form>
       </div>
     </div>
   </div>
