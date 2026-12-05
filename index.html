@@ -4,9 +4,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>pragathi - Smart Inventory, POS Billing & Sales Analytics</title>
-  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <title>ApexFlow - Smart Inventory, POS Billing & Sales Analytics</title>
+  <link rel="icon" type="image/png" sizes="256x256" href="app-icon.png">
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <link rel="apple-touch-icon" href="app-icon.png">
   <meta name="description"
     content="Next-generation web-based inventory management, point-of-sale billing, and sales analytics system for small businesses with real-time low-stock alerts.">
 
@@ -24,10 +25,273 @@
   <link rel="stylesheet" href="css/pos.css">
   <link rel="stylesheet" href="css/analytics.css">
   <link rel="stylesheet" href="css/print.css">
+  <link rel="stylesheet" href="css/auth.css">
 </head>
 
 <body>
-  <div class="app-container">
+  <!-- LOGIN / ACCESS BARRIER GATE -->
+  <div class="auth-gate" id="auth-gate">
+    <div class="auth-card">
+      <div class="auth-card-top">
+        <div class="auth-brand">
+          <div class="brand-icon auth-brand-icon">
+            <img src="app-icon.png" alt="ApexFlow" class="brand-logo-img">
+          </div>
+          <div class="auth-brand-text">
+            <div class="brand-name">ApexFlow</div>
+            <div class="auth-subtitle">Sign in with a Developer-permitted Unique ID or Developer Access</div>
+          </div>
+        </div>
+        <button type="button" class="btn-icon auth-theme-btn" id="btn-auth-theme-toggle" title="Toggle Dark/Light Mode"
+          aria-label="Toggle Theme">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="5" />
+            <line x1="12" y1="1" x2="12" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="23" />
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+            <line x1="1" y1="12" x2="3" y2="12" />
+            <line x1="21" y1="12" x2="23" y2="12" />
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab-btn active" data-auth-tab="user">User Login</button>
+        <button type="button" class="auth-tab-btn" data-auth-tab="developer">Developer Access</button>
+      </div>
+
+      <!-- USER LOGIN PANEL -->
+      <div class="auth-panel active" id="auth-panel-user">
+        <div id="user-signin-box">
+          <div class="auth-error" id="auth-user-error"></div>
+          <form id="form-user-login">
+            <div class="form-group">
+              <label class="form-label">Unique User ID *</label>
+              <input type="text" class="form-control" id="login-user-id" placeholder="e.g. USR-A1B2C3"
+                style="font-family:var(--font-mono); text-transform:uppercase;" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Email ID *</label>
+              <input type="email" class="form-control" id="login-user-email" placeholder="user@example.com" required>
+              <div style="font-size:0.74rem;color:var(--text-muted);margin-top:0.25rem;">Saved on first sign-in if not
+                set by the Developer, or verified against your account.</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Password / Passcode</label>
+              <input type="password" class="form-control" id="login-user-passcode"
+                placeholder="Enter password (or set on first sign-in)">
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Sign In as Permitted User</button>
+          </form>
+          <div class="auth-divider-toggle" style="display:flex;flex-direction:column;gap:0.45rem;">
+            <div>
+              <button type="button" class="auth-link-btn" id="btn-user-forgot">Forgot Password or Unique ID?</button>
+            </div>
+            <div>
+              Don't have a permitted ID?
+              <button type="button" class="auth-link-btn" id="btn-toggle-request-id">Request a Unique User ID</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="user-request-box" style="display:none;">
+          <div class="auth-error" id="auth-request-error"></div>
+          <div class="auth-success-box" id="auth-request-success"></div>
+          <form id="form-request-user-id">
+            <div class="form-group">
+              <label class="form-label">Your Full Name *</label>
+              <input type="text" class="form-control" id="req-user-name" placeholder="e.g. Alex Verma" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Your Email ID *</label>
+              <input type="email" class="form-control" id="req-user-email" placeholder="you@example.com" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Set Password</label>
+              <input type="password" class="form-control" id="req-user-passcode"
+                placeholder="Choose a password (min 4 chars)">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Role / Notes</label>
+              <input type="text" class="form-control" id="req-user-notes" placeholder="e.g. Evening Counter Cashier">
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Generate Unique ID &amp; Request
+              Permission</button>
+          </form>
+          <div class="auth-divider-toggle">
+            Already permitted?
+            <button type="button" class="auth-link-btn" id="btn-back-to-user-login">Back to User Login</button>
+          </div>
+        </div>
+
+        <!-- User Forgot Password / Unique ID Recovery -->
+        <div id="user-recovery-box" style="display:none;">
+          <div class="auth-info-box">
+            Enter your registered <strong>Email ID</strong>. If your account exists and is permitted by the Developer,
+            we will send a 10-minute <strong>unique recovery code</strong> (and your <strong>Unique User ID</strong>) to
+            your email.
+          </div>
+          <div class="auth-error" id="user-recovery-error"></div>
+          <div class="auth-warning-box" id="user-recovery-status"></div>
+          <form id="form-user-send-code" style="margin-bottom:1rem;">
+            <div class="form-group">
+              <label class="form-label">Registered Email ID *</label>
+              <input type="email" class="form-control" id="user-rec-email" placeholder="you@example.com" required>
+            </div>
+            <button type="submit" class="btn btn-warning" style="width:100%;">Send Unique Recovery Code</button>
+          </form>
+
+          <form id="form-user-reset-pass"
+            style="display:none; border-top:1px solid var(--border-subtle); padding-top:1rem;">
+            <div class="form-group">
+              <label class="form-label">Unique Recovery Code (from your email) *</label>
+              <input type="text" class="form-control" id="user-rec-code" placeholder="Enter 6-digit code from email"
+                style="font-family:var(--font-mono);" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">New Unique User ID (optional)</label>
+              <div style="display:flex; gap:0.5rem;">
+                <input type="text" class="form-control" id="user-rec-new-id"
+                  placeholder="Leave blank to keep existing ID, or Generate"
+                  style="font-family:var(--font-mono); text-transform:uppercase;">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-gen-rec-user-id"
+                  title="Generate new unique User ID">Generate</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">New Password *</label>
+              <input type="password" class="form-control" id="user-rec-new-pass" placeholder="Min 4 characters"
+                required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Confirm New Password *</label>
+              <input type="password" class="form-control" id="user-rec-new-pass-confirm"
+                placeholder="Repeat new password" required>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Verify Code &amp; Reset
+              Credentials</button>
+          </form>
+
+          <div class="auth-divider-toggle">
+            <button type="button" class="auth-link-btn" id="btn-user-rec-back">Back to User Sign In</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- DEVELOPER ONE-TIME SETUP / LOGIN / RECOVERY PANEL -->
+      <div class="auth-panel" id="auth-panel-developer">
+        <!-- 1. One-Time Setup (visible only before Developer ID & Password are created) -->
+        <div id="dev-onetime-setup-box">
+          <div class="dev-access-banner">
+            <strong>One-Time Developer Setup:</strong> Create your permanent Developer ID and Password. This setup
+            screen runs only once. Recovery is bound to your registered Developer Gmail.
+          </div>
+          <div class="auth-error" id="auth-dev-setup-error"></div>
+          <form id="form-dev-setup">
+            <div class="form-group">
+              <label class="form-label">Create Developer ID *</label>
+              <div style="display:flex; gap:0.5rem;">
+                <input type="text" class="form-control" id="setup-dev-id" placeholder="e.g. DEV-A1B2C3"
+                  style="font-family:var(--font-mono); text-transform:uppercase;" required>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-gen-setup-dev-id"
+                  title="Generate new unique Developer ID">Generate</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Create Password *</label>
+              <input type="password" class="form-control" id="setup-dev-pass" placeholder="Min 4 characters" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Confirm Password *</label>
+              <input type="password" class="form-control" id="setup-dev-pass-confirm" placeholder="Re-enter password"
+                required>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Create Developer Account &amp;
+              Enter</button>
+          </form>
+        </div>
+
+        <!-- 2. Developer Sign-In (after one-time setup) -->
+        <div id="dev-signin-box" style="display:none;">
+          <div class="auth-error" id="auth-dev-error"></div>
+          <form id="form-dev-login">
+            <div class="form-group">
+              <label class="form-label">Developer ID *</label>
+              <input type="text" class="form-control" id="login-dev-id" placeholder="Enter your Developer ID" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Developer Password *</label>
+              <input type="password" class="form-control" id="login-dev-password" placeholder="Enter your Password"
+                required>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Sign In as Developer</button>
+          </form>
+          <div class="auth-divider-toggle">
+            Forgot Developer ID or Password?
+            <button type="button" class="auth-link-btn" id="btn-dev-forgot">Recover via Developer Gmail</button>
+          </div>
+        </div>
+
+        <!-- 3. Gmail Recovery Flow -->
+        <div id="dev-recovery-box" style="display:none;">
+          <div class="auth-info-box">
+            Enter your registered recovery Gmail address to generate and send a 10-minute one-time verification code to
+            change your Developer ID and Password.
+          </div>
+          <div class="auth-error" id="dev-recovery-error"></div>
+          <div class="auth-warning-box" id="dev-recovery-status"></div>
+
+          <form id="form-dev-send-code" style="margin-bottom:1rem;">
+            <div class="form-group">
+              <label class="form-label">Recovery Gmail Address *</label>
+              <input type="email" class="form-control" id="rec-dev-email" placeholder="Enter registered recovery Gmail"
+                required>
+            </div>
+            <button type="submit" class="btn btn-secondary" style="width:100%;">Send Unique Recovery Code</button>
+          </form>
+
+          <form id="form-dev-reset-creds"
+            style="display:none; border-top:1px solid var(--border-subtle); padding-top:1rem;">
+            <div class="form-group">
+              <label class="form-label">Unique Recovery Code *</label>
+              <input type="text" class="form-control" id="rec-code-input" placeholder="Enter 6-digit code from Gmail"
+                style="font-family:var(--font-mono); text-transform:uppercase;" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">New Developer ID *</label>
+              <div style="display:flex; gap:0.5rem;">
+                <input type="text" class="form-control" id="rec-new-dev-id" placeholder="e.g. DEV-A1B2C3"
+                  style="font-family:var(--font-mono); text-transform:uppercase;" required>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-gen-rec-dev-id"
+                  title="Generate new unique Developer ID">Generate</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">New Password *</label>
+              <input type="password" class="form-control" id="rec-new-dev-pass" placeholder="Min 4 characters" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Confirm New Password *</label>
+              <input type="password" class="form-control" id="rec-new-dev-pass-confirm"
+                placeholder="Re-enter new password" required>
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Verify Code &amp; Update
+              Credentials</button>
+          </form>
+
+          <div class="auth-divider-toggle">
+            Remembered your credentials?
+            <button type="button" class="auth-link-btn" id="btn-dev-back-signin">Back to Developer Sign In</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-container auth-locked">
     <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 
     <!-- LEFT SIDEBAR -->
@@ -35,18 +299,10 @@
       <div class="sidebar-header">
         <a href="#" class="brand-badge">
           <div class="brand-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path
-                d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z">
-              </path>
-              <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-              <line x1="12" y1="22.08" x2="12" y2="12"></line>
-            </svg>
+            <img src="app-icon.png" alt="ApexFlow" class="brand-logo-img">
           </div>
           <div>
             <div class="brand-name">ApexFlow</div>
-            <span class="brand-tag">PRO ERP</span>
           </div>
         </a>
       </div>
@@ -127,9 +383,29 @@
           </svg>
           <span>Store Settings</span>
         </a>
+
+        <div class="nav-section-title dev-only">Developer Control</div>
+
+        <a class="nav-item dev-only" data-view="developer" id="nav-developer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+          <span>Developer Vault</span>
+          <span class="nav-badge" id="sidebar-pending-users"
+            style="display:none; background:var(--accent-warning);">0</span>
+        </a>
       </nav>
 
       <div class="sidebar-footer">
+        <div class="session-box">
+          <div class="session-meta">
+            <span class="session-role-badge dev" id="session-role-badge">DEVELOPER</span>
+            <span class="session-name" id="session-user-name">Developer</span>
+            <span class="session-id" id="session-user-id">DEV-OWNER-01</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-logout" title="Sign Out">Sign Out</button>
+        </div>
         <div class="quick-stock-stat" data-navigate="alerts">
           <div class="stock-stat-info">
             <span class="stock-stat-title">Low Stock Alert</span>
@@ -654,14 +930,24 @@
               <button class="date-filter-btn" data-range="all">All Time</button>
             </div>
 
-            <button class="btn btn-secondary btn-sm" id="btn-export-sales-csv">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-              Export Sales Report CSV
-            </button>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button class="btn btn-secondary btn-sm" id="btn-export-sales-json">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                Export Transactions JSON
+              </button>
+              <button class="btn btn-secondary btn-sm" id="btn-export-sales-csv">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                Export Sales Report CSV
+              </button>
+            </div>
           </div>
 
           <!-- Financial KPIs -->
@@ -1058,6 +1344,189 @@
           </div>
         </section>
 
+        <!-- 7. DEVELOPER CONSOLE & IMMUTABLE STORAGE VAULT (DEVELOPER ONLY) -->
+        <section class="view-section dev-only" id="view-developer">
+          <div class="kpi-grid">
+            <div class="card kpi-card info">
+              <div class="kpi-label">Permitted Users</div>
+              <div class="kpi-value" id="dev-kpi-users">0 Active</div>
+              <div class="kpi-trend trend-neutral"><span id="dev-kpi-pending">0 Pending Requests</span></div>
+            </div>
+            <div class="card kpi-card success">
+              <div class="kpi-label">Transaction Copies</div>
+              <div class="kpi-value" id="dev-kpi-txn-copies">0</div>
+              <div class="kpi-trend trend-up"><span>Immutable Developer copies</span></div>
+            </div>
+            <div class="card kpi-card">
+              <div class="kpi-label">JSON Snapshots</div>
+              <div class="kpi-value" id="dev-kpi-json-copies">0</div>
+              <div class="kpi-trend trend-up"><span>Auto-captured JSON backups</span></div>
+            </div>
+            <div class="card kpi-card warning">
+              <div class="kpi-label">Developer Vault Size</div>
+              <div class="kpi-value" id="dev-kpi-storage-kb">0 KB</div>
+              <div class="kpi-trend trend-neutral"><span>Stored in Developer Storage</span></div>
+            </div>
+          </div>
+
+          <div class="dev-grid-2">
+            <!-- Issue & Permit Unique User ID -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Issue &amp; Permit Unique User ID</div>
+                  <div class="card-subtitle">Create a new User account with a unique ID permitted for login</div>
+                </div>
+              </div>
+              <form id="form-dev-create-user">
+                <div class="form-group">
+                  <label class="form-label">Unique User ID *</label>
+                  <div style="display:flex; gap:0.5rem;">
+                    <input type="text" class="form-control" id="dev-new-user-id" placeholder="e.g. USR-A1B2C3"
+                      style="font-family:var(--font-mono); text-transform:uppercase;" required>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-gen-new-user-id"
+                      title="Generate new unique User ID">Generate</button>
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label class="form-label">User Full Name *</label>
+                    <input type="text" class="form-control" id="dev-new-user-name" placeholder="e.g. Priya Sharma"
+                      required>
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label">User Email ID</label>
+                    <input type="email" class="form-control" id="dev-new-user-email" placeholder="user@example.com">
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Password / Passcode (optional)</label>
+                  <input type="text" class="form-control" id="dev-new-user-passcode"
+                    placeholder="Optional initial password">
+                </div>
+                <div class="auth-info-box" style="margin-bottom:1rem;">
+                  Permitted users receive access to all store features &amp; transaction history JSON exports, while the
+                  <strong>Developer Section</strong> remains restricted to you only.
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Notes</label>
+                  <input type="text" class="form-control" id="dev-new-user-notes"
+                    placeholder="Shift, counter, or role notes">
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%;">Generate Unique ID &amp; Permit
+                  User</button>
+              </form>
+            </div>
+
+            <!-- Developer Account & Vault Backup Controls -->
+            <div class="card">
+              <div class="card-header card-header-wrap">
+                <div>
+                  <div class="card-title">Developer Vault Controls</div>
+                  <div class="card-subtitle">Active ID: <strong id="dev-active-id-display">-</strong> • Registered
+                    Recovery Gmail configured</div>
+                </div>
+              </div>
+              <div class="auth-info-box" style="margin-bottom:1rem;">
+                All User Unique IDs, permissions, every transaction history copy, and master JSON snapshots are stored
+                securely inside Developer Storage.
+              </div>
+              <div class="settings-backup-actions">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-dev-capture-snapshot">Capture JSON
+                  Snapshot</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-dev-export-txns">Export All Txn
+                  Copies</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-dev-export-vault">Export Master Vault
+                  JSON</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- User Access Permissions Table -->
+          <div class="card" style="margin-bottom:1.5rem;">
+            <div class="card-header">
+              <div>
+                <div class="card-title">User Unique IDs &amp; Permissions</div>
+                <div class="card-subtitle">Permit pending requests, revoke access immediately, or copy Unique IDs</div>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Unique ID</th>
+                    <th>User</th>
+                    <th>Status</th>
+                    <th>Permissions</th>
+                    <th>Last Login</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="dev-users-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Transaction History Copies Table -->
+          <div class="card" style="margin-bottom:1.5rem;">
+            <div class="card-header card-header-wrap">
+              <div>
+                <div class="card-title">Developer Storage: Every Transaction History Copy</div>
+                <div class="card-subtitle">Every sale and refund automatically writes an immutable copy here</div>
+              </div>
+              <div class="search-box ledger-search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input type="text" class="form-control" id="dev-txn-search"
+                  placeholder="Filter invoice, user ID, type...">
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Copy ID</th>
+                    <th>Copied At</th>
+                    <th>Event</th>
+                    <th>Actor (Role &amp; ID)</th>
+                    <th>Invoice &amp; Total</th>
+                    <th>JSON Copy</th>
+                  </tr>
+                </thead>
+                <tbody id="dev-txncopies-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- JSON Snapshots Table -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Developer Storage: Full JSON Snapshot Copies</div>
+                <div class="card-subtitle">Complete JSON database snapshots automatically archived on every transaction
+                </div>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Snapshot ID</th>
+                    <th>Captured At</th>
+                    <th>Trigger Event</th>
+                    <th>Actor ID</th>
+                    <th>Contents</th>
+                    <th>JSON Copy</th>
+                  </tr>
+                </thead>
+                <tbody id="dev-snapshots-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
       </div>
     </main>
 
@@ -1390,11 +1859,31 @@
     </div>
   </div>
 
+  <!-- 7. JSON VIEWER MODAL (DEVELOPER VAULT) -->
+  <div class="modal-overlay" id="modal-json-viewer">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 class="modal-title" id="json-viewer-title">JSON Copy</h3>
+        <button class="btn-icon modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <pre class="json-viewer-pre" id="json-viewer-pre"></pre>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary modal-close-btn">Close</button>
+        <button type="button" class="btn btn-secondary" id="btn-json-copy">Copy JSON</button>
+        <button type="button" class="btn btn-primary" id="btn-json-download">Download .json</button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST CONTAINER -->
   <div class="toast-container" id="toast-container"></div>
 
   <!-- SCRIPTS -->
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
   <script src="js/data.js"></script>
+  <script src="js/auth.js"></script>
   <script src="js/store.js"></script>
   <script src="js/notifications.js"></script>
   <script src="js/pos.js"></script>

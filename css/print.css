@@ -26,6 +26,7 @@
 
   /* 1. HIDE ALL WEB APP UI & UNRELATED MODALS */
   .app-container,
+  #auth-gate,
   .app-sidebar,
   .app-main,
   .app-header,

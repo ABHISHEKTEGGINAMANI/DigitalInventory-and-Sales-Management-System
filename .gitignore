@@ -24,3 +24,6 @@ dist/
 # Environment files
 .env
 .env.local
+
+# Accidental nested workspace backup
+pr/

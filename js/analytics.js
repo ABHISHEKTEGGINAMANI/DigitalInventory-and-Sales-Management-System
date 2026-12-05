@@ -50,10 +50,14 @@ class AnalyticsManager {
       });
     }
 
-    // Export Sales CSV
+    // Export Sales CSV & JSON
     const exportSalesBtn = document.getElementById("btn-export-sales-csv");
     if (exportSalesBtn) {
       exportSalesBtn.addEventListener("click", () => this.exportSalesCSV());
+    }
+    const exportSalesJsonBtn = document.getElementById("btn-export-sales-json");
+    if (exportSalesJsonBtn) {
+      exportSalesJsonBtn.addEventListener("click", () => this.exportSalesJSON());
     }
 
     // Store update listeners
@@ -386,10 +390,13 @@ class AnalyticsManager {
           </td>
           <td><strong>${currency}${t.grandTotal.toFixed(2)}</strong></td>
           <td>
-            <div style="display:flex; gap:0.4rem;">
+            <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
               <button class="btn btn-secondary btn-sm" onclick="analyticsManager.viewReceipt('${t.id}')" title="Reprint / View Receipt">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
                 Receipt
+              </button>
+              <button class="btn btn-secondary btn-sm" onclick="analyticsManager.viewTransactionJSON('${t.id}')" title="View & Download Transaction JSON">
+                JSON
               </button>
               ${!isRefunded ? `
                 <button class="btn btn-outline-danger btn-sm" onclick="analyticsManager.refundSale('${t.id}')" title="Refund Sale & Restock Inventory">
@@ -407,6 +414,31 @@ class AnalyticsManager {
     const txn = window.appStore.getTransactions().find(t => t.id === transactionId);
     if (!txn) return;
     window.posTerminal.showReceiptModal(txn, txn.grandTotal);
+  }
+
+  viewTransactionJSON(transactionId) {
+    const txn = window.appStore.getTransactions().find(t => t.id === transactionId);
+    if (!txn || !window.authManager) return;
+    window.authManager.openJsonViewer(
+      `Transaction JSON: ${txn.invoiceNumber}`,
+      JSON.stringify(txn, null, 2),
+      `${txn.invoiceNumber}.json`
+    );
+  }
+
+  exportSalesJSON() {
+    const transactions = window.appStore.getTransactions();
+    if (transactions.length === 0) {
+      window.notifications.warning("Empty", "No transactions available to export.");
+      return;
+    }
+    if (window.authManager) {
+      window.authManager.downloadJSON(
+        `ApexFlow_Transactions_${new Date().toISOString().slice(0, 10)}.json`,
+        transactions
+      );
+      window.notifications.success("Export Complete", "Transaction history JSON downloaded.");
+    }
   }
 
   refundSale(transactionId) {

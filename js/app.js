@@ -3,6 +3,11 @@
  */
 
 document.addEventListener("DOMContentLoaded", () => {
+  // 0. Initialize Auth Gate & Role Barrier
+  if (window.authManager) {
+    window.authManager.initAuthUI();
+  }
+
   // 1. Initialize Components
   window.initPOS();
   window.initInventory();
@@ -22,10 +27,17 @@ document.addEventListener("DOMContentLoaded", () => {
     alerts: { title: "Low-Stock Alert & Procurement Center", subtitle: "Urgent inventory warnings and purchase reorder planning" },
     customers: { title: "Regular Customers & VIP Intelligence", subtitle: "Customer lifetime value, maximum purchases & loyalty rankings" },
     analytics: { title: "Sales Analytics & Reports", subtitle: "Revenue trends, best sellers & financial ledgers" },
-    settings: { title: "Store Settings & Preferences", subtitle: "Configure store details, tax rates & backup data" }
+    settings: { title: "Store Settings & Preferences", subtitle: "Configure store details, tax rates & backup data" },
+    developer: { title: "Developer Console & Vault", subtitle: "User Unique ID permissions, immutable transaction history copies & JSON archive" }
   };
 
   function switchView(viewName) {
+    if (window.authManager && window.authManager.isLoggedIn()) {
+      if (viewName === "developer" && !window.authManager.requireDeveloper("opening the Developer section")) {
+        return;
+      }
+    }
+
     navItems.forEach(item => {
       item.classList.toggle("active", item.dataset.view === viewName);
     });
@@ -57,6 +69,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (barcodeInput && window.matchMedia("(pointer: fine)").matches && window.innerWidth > 1024) {
         setTimeout(() => barcodeInput.focus(), 150);
       }
+    } else if (viewName === "developer") {
+      if (window.authManager) window.authManager.renderDeveloperConsole();
     } else if (viewName === "dashboard") {
       window.inventoryManager.renderKPIs();
       window.inventoryManager.renderProcurementAlerts();
@@ -95,20 +109,22 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   };
 
-  // 3. Theme Toggle
+  // 3. Theme Toggle (App Header & Login Gate)
   const themeToggleBtn = document.getElementById("btn-theme-toggle");
+  const authThemeToggleBtn = document.getElementById("btn-auth-theme-toggle");
   const storedTheme = window.appStore.getSettings().theme || "dark";
   document.documentElement.setAttribute("data-theme", storedTheme);
 
-  if (themeToggleBtn) {
-    themeToggleBtn.addEventListener("click", () => {
-      const current = document.documentElement.getAttribute("data-theme") || "dark";
-      const next = current === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      window.appStore.updateSettings({ theme: next });
-      window.notifications.info("Theme Updated", `Switched to ${next} mode.`);
-    });
+  function toggleTheme() {
+    const current = document.documentElement.getAttribute("data-theme") || "dark";
+    const next = current === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    window.appStore.updateSettings({ theme: next });
+    window.notifications.info("Theme Updated", `Switched to ${next} mode.`);
   }
+
+  if (themeToggleBtn) themeToggleBtn.addEventListener("click", toggleTheme);
+  if (authThemeToggleBtn) authThemeToggleBtn.addEventListener("click", toggleTheme);
 
   // 4. Mobile Menu Toggle & Backdrop
   const menuToggleBtn = document.querySelector(".menu-toggle");
@@ -384,6 +400,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Keyboard Shortcuts
   window.addEventListener("keydown", (e) => {
+    if (window.authManager && !window.authManager.isLoggedIn()) return;
     // Ctrl + P -> Print Receipt if modal open
     if ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P")) {
       const modalReceipt = document.getElementById("modal-receipt");
@@ -432,13 +449,27 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // Initial checks and render
-  window.inventoryManager.renderKPIs();
-  window.inventoryManager.renderProcurementAlerts();
-  window.analyticsManager.renderDashboardMirror();
-  if (window.customerManager) window.customerManager.render();
+  function refreshAllViews() {
+    window.inventoryManager.renderKPIs();
+    window.inventoryManager.renderProcurementAlerts();
+    window.analyticsManager.renderDashboardMirror();
+    if (window.customerManager) window.customerManager.render();
+    if (window.authManager && window.authManager.isDeveloper()) {
+      window.authManager.renderDeveloperConsole();
+    }
+  }
+
+  window.onAuthSessionStarted = () => {
+    if (window.authManager) window.authManager.applyRoleBarrier();
+    refreshAllViews();
+    switchView("dashboard");
+  };
+
+  refreshAllViews();
 
   // Initial Welcome notification
   setTimeout(() => {
+    if (window.authManager && !window.authManager.isLoggedIn()) return;
     const alerts = window.appStore.getAllAlerts();
     if (alerts.totalAlerts > 0) {
       window.notifications.warning(

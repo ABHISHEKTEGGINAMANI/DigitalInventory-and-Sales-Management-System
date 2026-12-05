@@ -222,6 +222,9 @@ class Store {
   }
 
   createSale({ items, customerName, paymentMethod, discountPercent = 0 }) {
+    if (window.authManager && window.authManager.isLoggedIn() && !window.authManager.hasPermission("pos")) {
+      throw new Error("Access Denied: Your Unique ID does not have POS permission.");
+    }
     if (!items || items.length === 0) {
       throw new Error("Cannot checkout an empty cart");
     }
@@ -290,11 +293,13 @@ class Store {
     const transactions = this.getTransactions();
     const invoiceNumber = `INV-${new Date().getFullYear()}-${1000 + transactions.length + 1}`;
 
+    const session = window.authManager ? window.authManager.getSession() : null;
     const newTxn = {
       id: "txn-" + Date.now(),
       invoiceNumber: invoiceNumber,
       timestamp: new Date().toISOString(),
       customerName: customerName || "Walk-in Customer",
+      createdBy: session ? { role: session.role, id: session.id, name: session.name } : { role: "system", id: "SYSTEM", name: "System" },
       items: saleItems,
       subtotal: Number(subtotal.toFixed(2)),
       discountPercent: discountPercent,
@@ -310,6 +315,10 @@ class Store {
 
     transactions.unshift(newTxn);
     localStorage.setItem(this.STORAGE_KEYS.TRANSACTIONS, JSON.stringify(transactions));
+
+    if (window.authManager) {
+      window.authManager.archiveTransactionCopy("SALE", newTxn);
+    }
 
     this.emit("sale:completed", {
       transaction: newTxn,
@@ -336,6 +345,10 @@ class Store {
     txn.status = "Refunded";
     localStorage.setItem(this.STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
     localStorage.setItem(this.STORAGE_KEYS.TRANSACTIONS, JSON.stringify(transactions));
+
+    if (window.authManager) {
+      window.authManager.archiveTransactionCopy("REFUND", txn);
+    }
 
     this.emit("products:updated", products);
     this.emit("transaction:refunded", txn);
