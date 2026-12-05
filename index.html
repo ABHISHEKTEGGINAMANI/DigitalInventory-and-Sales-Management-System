@@ -3,8 +3,8 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ApexFlow - Smart Inventory, POS Billing & Sales Analytics</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>pragathi - Smart Inventory, POS Billing & Sales Analytics</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
   <meta name="description"
@@ -28,6 +28,7 @@
 
 <body>
   <div class="app-container">
+    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 
     <!-- LEFT SIDEBAR -->
     <aside class="app-sidebar">
@@ -216,7 +217,7 @@
                 <p id="banner-alert-preview">Some products are below minimum thresholds.</p>
               </div>
             </div>
-            <div style="display:flex; gap:0.5rem;">
+            <div class="alert-banner-actions">
               <button class="btn btn-primary btn-sm" data-action="add-product" title="Quick Add Product to Catalog">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                   <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -371,8 +372,8 @@
 
             <!-- Left: Catalog & Search -->
             <div class="pos-catalog-panel">
-              <div class="pos-search-bar" style="display:flex; gap:0.6rem; align-items:center;">
-                <div class="barcode-scanner-box" style="flex:1;">
+              <div class="pos-search-bar">
+                <div class="barcode-scanner-box">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                     <line x1="3" y1="5" x2="3" y2="19"></line>
                     <line x1="6" y1="5" x2="6" y2="19"></line>
@@ -530,9 +531,9 @@
 
           <!-- Controls Bar -->
           <div class="card" style="margin-bottom:1.5rem;">
-            <div style="display:flex; gap:1rem; flex-wrap:wrap; align-items:center; justify-content:space-between;">
-              <div style="display:flex; gap:0.75rem; flex:1; min-width:300px;">
-                <div class="search-box" style="flex:1;">
+            <div class="controls-bar">
+              <div class="controls-filters">
+                <div class="search-box controls-search">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                     <circle cx="11" cy="11" r="8"></circle>
                     <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -541,11 +542,11 @@
                     placeholder="Search product name, SKU, barcode, supplier...">
                 </div>
 
-                <select class="form-select" id="inv-category-filter" style="width:160px;">
+                <select class="form-select controls-select" id="inv-category-filter">
                   <option value="All">All Categories</option>
                 </select>
 
-                <select class="form-select" id="inv-status-filter" style="width:160px;">
+                <select class="form-select controls-select" id="inv-status-filter">
                   <option value="all">All Stock Levels</option>
                   <option value="low">Low Stock Only</option>
                   <option value="out">Out of Stock Only</option>
@@ -553,7 +554,7 @@
                 </select>
               </div>
 
-              <div style="display:flex; gap:0.75rem;">
+              <div class="controls-actions">
                 <button class="btn btn-secondary" id="btn-export-csv">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -732,12 +733,12 @@
 
           <!-- Full Sales Transaction Ledger -->
           <div class="card">
-            <div class="card-header">
+            <div class="card-header card-header-wrap">
               <div>
                 <div class="card-title">Sales & Billing Ledger</div>
                 <div class="card-subtitle">Complete chronological record of all customer transactions</div>
               </div>
-              <div class="search-box" style="width:260px;">
+              <div class="search-box ledger-search-box">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                   <circle cx="11" cy="11" r="8"></circle>
                   <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -862,9 +863,9 @@
 
           <!-- Controls & Filters Bar -->
           <div class="card" style="margin-bottom:1.5rem;">
-            <div style="display:flex; gap:1rem; flex-wrap:wrap; align-items:center; justify-content:space-between;">
-              <div style="display:flex; gap:0.75rem; flex:1; min-width:300px; flex-wrap:wrap;">
-                <div class="search-box" style="flex:1; min-width:200px;">
+            <div class="controls-bar">
+              <div class="controls-filters">
+                <div class="search-box controls-search">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                     <circle cx="11" cy="11" r="8"></circle>
                     <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -873,14 +874,14 @@
                     placeholder="Search regular customer name, phone, notes...">
                 </div>
 
-                <select class="form-select" id="cust-sort-select" style="width:240px;">
+                <select class="form-select controls-select-lg" id="cust-sort-select">
                   <option value="totalSpent" selected>Sort: Maximum Total Purchase (Lifetime)</option>
                   <option value="maxPurchase">Sort: Highest Single Bill (Peak Purchase)</option>
                   <option value="orderCount">Sort: Most Frequent (Orders / Visits)</option>
                   <option value="recent">Sort: Most Recent Visit</option>
                 </select>
 
-                <select class="form-select" id="cust-tier-filter" style="width:160px;">
+                <select class="form-select controls-select" id="cust-tier-filter">
                   <option value="all">All Loyalty Tiers</option>
                   <option value="Platinum">Platinum VIP (₹3500+)</option>
                   <option value="Gold">Gold VIP (₹1800+)</option>
@@ -889,7 +890,7 @@
                 </select>
               </div>
 
-              <div style="display:flex; gap:0.75rem;">
+              <div class="controls-actions">
                 <button class="btn btn-secondary" id="btn-export-customers-csv">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -1015,7 +1016,7 @@
               snapshot or restore a previous database state.
             </p>
 
-            <div style="display:flex; gap:1rem; flex-wrap:wrap;">
+            <div class="settings-backup-actions">
               <button class="btn btn-secondary" id="btn-export-backup">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />

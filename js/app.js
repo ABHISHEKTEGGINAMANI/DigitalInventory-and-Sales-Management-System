@@ -41,8 +41,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // Close mobile sidebar if open
-    const sidebar = document.querySelector(".app-sidebar");
-    if (sidebar) sidebar.classList.remove("open");
+    closeMobileSidebar();
 
     // Contextual renders on tab activation
     if (viewName === "inventory") {
@@ -55,7 +54,9 @@ document.addEventListener("DOMContentLoaded", () => {
       window.posTerminal.renderProducts();
       window.posTerminal.renderCart();
       const barcodeInput = document.getElementById("pos-barcode-input");
-      if (barcodeInput) setTimeout(() => barcodeInput.focus(), 150);
+      if (barcodeInput && window.matchMedia("(pointer: fine)").matches && window.innerWidth > 1024) {
+        setTimeout(() => barcodeInput.focus(), 150);
+      }
     } else if (viewName === "dashboard") {
       window.inventoryManager.renderKPIs();
       window.inventoryManager.renderProcurementAlerts();
@@ -109,13 +110,24 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // 4. Mobile Menu Toggle
+  // 4. Mobile Menu Toggle & Backdrop
   const menuToggleBtn = document.querySelector(".menu-toggle");
   const sidebar = document.querySelector(".app-sidebar");
+  const sidebarBackdrop = document.getElementById("sidebar-backdrop");
+
+  function closeMobileSidebar() {
+    if (sidebar) sidebar.classList.remove("open");
+    if (sidebarBackdrop) sidebarBackdrop.classList.remove("active");
+  }
+
   if (menuToggleBtn && sidebar) {
     menuToggleBtn.addEventListener("click", () => {
-      sidebar.classList.toggle("open");
+      const isOpen = sidebar.classList.toggle("open");
+      if (sidebarBackdrop) sidebarBackdrop.classList.toggle("active", isOpen);
     });
+  }
+  if (sidebarBackdrop) {
+    sidebarBackdrop.addEventListener("click", closeMobileSidebar);
   }
 
   // 5. Global Modal Closing
@@ -382,9 +394,10 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
-    // ESC to close modal
+    // ESC to close modal or mobile sidebar
     if (e.key === "Escape") {
       document.querySelectorAll(".modal-overlay").forEach(m => m.classList.remove("active"));
+      closeMobileSidebar();
     }
     // F1 -> POS
     if (e.key === "F1") {
