@@ -130,6 +130,10 @@ class Store {
 
     products.unshift(newProduct);
     localStorage.setItem(this.STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
+    if (window.syncManager) {
+      window.syncManager.upsertProductCache(newProduct);
+      window.syncManager.ensureProductOnServer(newProduct);
+    }
     this.emit("products:updated", products);
     this.emit("product:added", newProduct);
     return newProduct;
@@ -140,16 +144,31 @@ class Store {
     const index = products.findIndex(p => p.id === id);
     if (index === -1) return null;
 
+    const prevStock = Number(products[index].stock || 0);
     products[index] = {
       ...products[index],
       ...updatedFields,
       costPrice: parseFloat(updatedFields.costPrice !== undefined ? updatedFields.costPrice : products[index].costPrice),
       sellingPrice: parseFloat(updatedFields.sellingPrice !== undefined ? updatedFields.sellingPrice : products[index].sellingPrice),
-      stock: parseInt(updatedFields.stock !== undefined ? updatedFields.stock : products[index].stock, 10),
+      stock: Math.max(0, parseInt(updatedFields.stock !== undefined ? updatedFields.stock : products[index].stock, 10)),
       reorderLevel: parseInt(updatedFields.reorderLevel !== undefined ? updatedFields.reorderLevel : products[index].reorderLevel, 10)
     };
 
+    const stockDelta = Number(products[index].stock) - prevStock;
     localStorage.setItem(this.STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
+    if (window.syncManager && products[index].sku) {
+      if (stockDelta !== 0) {
+        window.syncManager.recordStockMovement({
+          sku: products[index].sku,
+          name: products[index].name,
+          movement_type: "ADJUSTMENT",
+          quantity_delta: stockDelta,
+          reason: "Catalog Stock Adjustment"
+        });
+      } else {
+        window.syncManager.upsertProductCache(products[index]);
+      }
+    }
     this.emit("products:updated", products);
     this.emit("product:updated", products[index]);
     return products[index];
@@ -174,13 +193,24 @@ class Store {
     return true;
   }
 
-  adjustStock(id, qtyDelta) {
+  adjustStock(id, qtyDelta, reason = "Manual Stock Adjustment") {
     const products = this.getProducts();
     const prod = products.find(p => p.id === id);
     if (!prod) return null;
 
-    prod.stock = Math.max(0, prod.stock + qtyDelta);
+    const prevStock = Number(prod.stock || 0);
+    prod.stock = Math.max(0, prevStock + qtyDelta);
+    const appliedDelta = prod.stock - prevStock;
     localStorage.setItem(this.STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
+    if (window.syncManager && prod.sku && appliedDelta !== 0) {
+      window.syncManager.recordStockMovement({
+        sku: prod.sku,
+        name: prod.name,
+        movement_type: appliedDelta > 0 ? "IN" : "OUT",
+        quantity_delta: appliedDelta,
+        reason
+      });
+    }
     this.emit("products:updated", products);
     this.emit("stock:adjusted", { product: prod, delta: qtyDelta });
     return prod;
@@ -299,7 +329,9 @@ class Store {
       invoiceNumber: invoiceNumber,
       timestamp: new Date().toISOString(),
       customerName: customerName || "Walk-in Customer",
-      createdBy: session ? { role: session.role, id: session.id, name: session.name } : { role: "system", id: "SYSTEM", name: "System" },
+      createdBy: session
+        ? { role: session.role, id: session.id, name: session.name, email: session.email || "" }
+        : { role: "system", id: "SYSTEM", name: "System", email: "" },
       items: saleItems,
       subtotal: Number(subtotal.toFixed(2)),
       discountPercent: discountPercent,
@@ -318,6 +350,19 @@ class Store {
 
     if (window.authManager) {
       window.authManager.archiveTransactionCopy("SALE", newTxn);
+    }
+    if (window.syncManager) {
+      saleItems.forEach(item => {
+        if (item.productId && item.productId.startsWith("custom-")) return;
+        if (!item.sku || !item.quantity) return;
+        window.syncManager.recordStockMovement({
+          sku: item.sku,
+          name: item.name,
+          movement_type: "OUT",
+          quantity_delta: -Math.abs(Number(item.quantity)),
+          reason: `POS Sale ${invoiceNumber}`
+        });
+      });
     }
 
     this.emit("sale:completed", {
@@ -342,12 +387,30 @@ class Store {
       }
     });
 
+    const session = window.authManager ? window.authManager.getSession() : null;
     txn.status = "Refunded";
+    txn.refundedAt = new Date().toISOString();
+    txn.refundedBy = session
+      ? { role: session.role, id: session.id, name: session.name, email: session.email || "" }
+      : { role: "system", id: "SYSTEM", name: "System", email: "" };
     localStorage.setItem(this.STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
     localStorage.setItem(this.STORAGE_KEYS.TRANSACTIONS, JSON.stringify(transactions));
 
     if (window.authManager) {
       window.authManager.archiveTransactionCopy("REFUND", txn);
+    }
+    if (window.syncManager) {
+      txn.items.forEach(item => {
+        if (item.productId && item.productId.startsWith("custom-")) return;
+        if (!item.sku || !item.quantity) return;
+        window.syncManager.recordStockMovement({
+          sku: item.sku,
+          name: item.name,
+          movement_type: "IN",
+          quantity_delta: Math.abs(Number(item.quantity)),
+          reason: `Refund ${txn.invoiceNumber}`
+        });
+      });
     }
 
     this.emit("products:updated", products);
@@ -510,6 +573,9 @@ class Store {
       localStorage.setItem(this.STORAGE_KEYS.TRANSACTIONS, JSON.stringify(data.transactions));
       if (data.customers) localStorage.setItem(this.STORAGE_KEYS.CUSTOMERS, JSON.stringify(data.customers));
 
+      if (window.authManager && typeof window.authManager.syncStoreTransactionsToVault === "function") {
+        window.authManager.syncStoreTransactionsToVault();
+      }
       this.emit("store:reset", null);
       return true;
     } catch (e) {

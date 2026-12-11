@@ -17,9 +17,13 @@ scripts/
 Thumbs.db
 desktop.ini
 
-# Node (if ever added)
+# Node / Python build & venv artifacts
 node_modules/
 dist/
+__pycache__/
+*.pyc
+.venv/
+venv/
 
 # Environment files
 .env

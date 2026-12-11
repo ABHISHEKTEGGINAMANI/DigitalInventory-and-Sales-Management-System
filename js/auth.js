@@ -13,7 +13,7 @@ class AuthManager {
       userTemplateId: "",
       publicKey: "zYLWoKFTyuJwJ-jA5"
     };
-    this.MAX_JSON_SNAPSHOTS = 30;
+    this.MAX_JSON_SNAPSHOTS = 10;
     this.ensureVault();
   }
 
@@ -26,6 +26,7 @@ class AuthManager {
         recoveryEmail: this.RECOVERY_EMAIL,
         pendingUniqueId: null,
         pendingExpiresAt: 0,
+        autoEmailUserTxns: true,
         emailjs: { ...this.DEFAULT_EMAILJS }
       },
       users: [],
@@ -64,12 +65,19 @@ class AuthManager {
     try {
       localStorage.setItem(this.VAULT_KEY, JSON.stringify(vault));
     } catch (e) {
-      if (vault.jsonSnapshots && vault.jsonSnapshots.length > 5) {
-        vault.jsonSnapshots = vault.jsonSnapshots.slice(0, 5);
-        localStorage.setItem(this.VAULT_KEY, JSON.stringify(vault));
-      } else {
-        console.error("Failed to persist developer vault:", e);
+      const limits = [5, 2, 1, 0];
+      for (const keep of limits) {
+        try {
+          if (vault.jsonSnapshots && vault.jsonSnapshots.length > keep) {
+            vault.jsonSnapshots = vault.jsonSnapshots.slice(0, keep);
+          }
+          localStorage.setItem(this.VAULT_KEY, JSON.stringify(vault));
+          return;
+        } catch (innerErr) {
+          // Try smaller snapshot retention to preserve users & transactionCopies
+        }
       }
+      console.error("Failed to persist developer vault:", e);
     }
   }
 
@@ -510,7 +518,7 @@ class AuthManager {
     };
     vault.users.unshift(record);
     this.saveVault(vault);
-    if (this.isDeveloper()) this.renderDeveloperConsole();
+    if (!skipRender && this.isDeveloper()) this.renderDeveloperConsole();
     return { ok: true, user: record };
   }
 
@@ -570,12 +578,20 @@ class AuthManager {
     return true;
   }
 
-  archiveTransactionCopy(eventType, txn) {
+  archiveTransactionCopy(eventType, txn, { skipEmail = false, skipSnapshot = false, skipRender = false } = {}) {
     const vault = this.getVault();
     const session = this.getSession();
-    const actorRole = session ? session.role : "system";
-    const actorId = session ? session.id : "SYSTEM";
-    const actorName = session ? session.name : "System";
+    const fallbackActor = eventType === "REFUND" ? (txn.refundedBy || txn.createdBy) : txn.createdBy;
+    const actor = (session && !skipEmail) ? session : (fallbackActor || session);
+
+    const actorRole = actor ? (actor.role || "system") : "system";
+    const actorId = actor ? (actor.id || "SYSTEM") : "SYSTEM";
+    const actorName = actor ? (actor.name || "System") : "System";
+    const actorEmail = actor ? (actor.email || "") : "";
+
+    const txnCopy = JSON.parse(JSON.stringify(txn));
+    const itemsList = Array.isArray(txnCopy.items) ? txnCopy.items : [];
+    const itemsSummary = itemsList.map(i => `${i.name} ×${i.quantity}`).join(", ");
 
     const copyRecord = {
       copyId: "COPY-" + Date.now() + "-" + Math.floor(100 + Math.random() * 900),
@@ -584,20 +600,152 @@ class AuthManager {
       actorRole,
       actorId,
       actorName,
-      invoiceNumber: txn.invoiceNumber,
-      grandTotal: txn.grandTotal,
-      transaction: JSON.parse(JSON.stringify(txn))
+      actorEmail,
+      transactionId: txnCopy.id || "",
+      invoiceNumber: txnCopy.invoiceNumber || "",
+      customerName: txnCopy.customerName || "Walk-in Customer",
+      paymentMethod: txnCopy.paymentMethod || "Cash",
+      itemCount: itemsList.reduce((s, i) => s + Number(i.quantity || 0), 0),
+      itemsSummary,
+      grandTotal: Number(txnCopy.grandTotal || 0),
+      netProfit: Number(txnCopy.netProfit || 0),
+      transaction: txnCopy
     };
 
     vault.transactionCopies.unshift(copyRecord);
-    vault.jsonSnapshots.unshift(this.buildSnapshotObject(`${eventType}:${txn.invoiceNumber}`, actorId, actorRole));
-    if (vault.jsonSnapshots.length > this.MAX_JSON_SNAPSHOTS) {
-      vault.jsonSnapshots = vault.jsonSnapshots.slice(0, this.MAX_JSON_SNAPSHOTS);
+    if (!skipSnapshot) {
+      vault.jsonSnapshots.unshift(this.buildSnapshotObject(`${eventType}:${txnCopy.invoiceNumber}`, actorId, actorRole));
+      if (vault.jsonSnapshots.length > this.MAX_JSON_SNAPSHOTS) {
+        vault.jsonSnapshots = vault.jsonSnapshots.slice(0, this.MAX_JSON_SNAPSHOTS);
+      }
     }
 
     this.saveVault(vault);
-    if (this.isDeveloper()) this.renderDeveloperConsole();
+    if (!skipRender && this.isDeveloper()) this.renderDeveloperConsole();
+
+    if (!skipEmail && actorRole === "user" && vault.developer.autoEmailUserTxns !== false) {
+      this.notifyDeveloperTransactionEmail(copyRecord);
+    }
     return copyRecord;
+  }
+
+  async notifyDeveloperTransactionEmail(copyRecord) {
+    try {
+      const vault = this.getVault();
+      const ejs = vault.developer.emailjs || {};
+      if (!this.isEmailJsConfigured(ejs)) return;
+      const cur = window.appStore ? window.appStore.getSettings().currency : "₹";
+      const txn = copyRecord.transaction || {};
+      const lines = [
+        `[${copyRecord.eventType}] ${copyRecord.invoiceNumber} — ${cur}${Number(copyRecord.grandTotal || 0).toFixed(2)}`,
+        `User: ${copyRecord.actorName} (${copyRecord.actorId}${copyRecord.actorEmail ? ", " + copyRecord.actorEmail : ""})`,
+        `Customer: ${copyRecord.customerName} | Payment: ${copyRecord.paymentMethod}`,
+        `Items: ${copyRecord.itemsSummary || "N/A"}`,
+        `Net Profit: ${cur}${Number(copyRecord.netProfit || 0).toFixed(2)} | Time: ${new Date(copyRecord.copiedAt).toLocaleString()}`,
+        `JSON: ${JSON.stringify(txn)}`
+      ];
+      await this.sendViaEmailJs(ejs, this.buildEmailJsParams(`${copyRecord.invoiceNumber} (${cur}${Number(copyRecord.grandTotal || 0).toFixed(2)})`, this.RECOVERY_EMAIL, {
+        toName: "Developer",
+        uniqueId: copyRecord.actorId,
+        message: lines.join("\n")
+      }));
+    } catch (err) {
+      console.warn("Background Developer transaction email failed:", err);
+    }
+  }
+
+  syncStoreTransactionsToVault() {
+    if (!window.appStore) return 0;
+    const storeTxns = window.appStore.getTransactions() || [];
+    if (storeTxns.length === 0) return 0;
+
+    const vault = this.getVault();
+    const existingKeys = new Set(
+      vault.transactionCopies.map(c => `${c.eventType}:${(c.transaction && c.transaction.id) || c.invoiceNumber}`)
+    );
+
+    let added = 0;
+    // Iterate oldest-to-newest so unshift places newest at top
+    for (let i = storeTxns.length - 1; i >= 0; i--) {
+      const txn = storeTxns[i];
+      const saleKey = `SALE:${txn.id || txn.invoiceNumber}`;
+      if (!existingKeys.has(saleKey)) {
+        this.archiveTransactionCopy("SALE", txn, { skipEmail: true, skipSnapshot: true, skipRender: true });
+        existingKeys.add(saleKey);
+        added++;
+      }
+      if (txn.status === "Refunded") {
+        const refKey = `REFUND:${txn.id || txn.invoiceNumber}`;
+        if (!existingKeys.has(refKey)) {
+          this.archiveTransactionCopy("REFUND", txn, { skipEmail: true, skipSnapshot: true, skipRender: true });
+          existingKeys.add(refKey);
+          added++;
+        }
+      }
+    }
+    return added;
+  }
+
+  importUserTransactionsJSON(rawJson) {
+    if (!this.requireDeveloper("importing user transaction JSON")) return { ok: false, error: "Developer access required." };
+    try {
+      const parsed = JSON.parse(rawJson);
+      let incomingCopies = [];
+      let incomingStoreTxns = [];
+
+      if (Array.isArray(parsed)) {
+        if (parsed.length > 0 && parsed[0].copyId && parsed[0].transaction) {
+          incomingCopies = parsed;
+          incomingStoreTxns = parsed.map(c => c.transaction).filter(Boolean);
+        } else {
+          incomingStoreTxns = parsed;
+        }
+      } else if (parsed && Array.isArray(parsed.transactionCopies)) {
+        incomingCopies = parsed.transactionCopies;
+        incomingStoreTxns = incomingCopies.map(c => c.transaction).filter(Boolean);
+      } else if (parsed && Array.isArray(parsed.transactions)) {
+        incomingStoreTxns = parsed.transactions;
+      } else if (parsed && parsed.invoiceNumber && Array.isArray(parsed.items)) {
+        incomingStoreTxns = [parsed];
+      } else {
+        return { ok: false, error: "Unrecognized JSON format. Select an exported Sales JSON, Backup JSON, or Transaction Copy JSON." };
+      }
+
+      const vault = this.getVault();
+      const existingCopyKeys = new Set(
+        vault.transactionCopies.map(c => c.copyId || `${c.eventType}:${(c.transaction && c.transaction.id) || c.invoiceNumber}`)
+      );
+
+      let importedCount = 0;
+      incomingCopies.forEach(c => {
+        const key = c.copyId || `${c.eventType}:${(c.transaction && c.transaction.id) || c.invoiceNumber}`;
+        if (!existingCopyKeys.has(key)) {
+          vault.transactionCopies.unshift(c);
+          existingCopyKeys.add(key);
+          importedCount++;
+        }
+      });
+
+      if (window.appStore && incomingStoreTxns.length > 0) {
+        const currentStoreTxns = window.appStore.getTransactions();
+        const storeIds = new Set(currentStoreTxns.map(t => t.id || t.invoiceNumber));
+        incomingStoreTxns.forEach(t => {
+          const tid = t.id || t.invoiceNumber;
+          if (tid && !storeIds.has(tid)) {
+            currentStoreTxns.unshift(t);
+            storeIds.add(tid);
+          }
+        });
+        localStorage.setItem(window.appStore.STORAGE_KEYS.TRANSACTIONS, JSON.stringify(currentStoreTxns));
+      }
+
+      this.saveVault(vault);
+      const synced = this.syncStoreTransactionsToVault();
+      this.renderDeveloperConsole();
+      return { ok: true, count: importedCount + synced };
+    } catch (err) {
+      return { ok: false, error: "Invalid JSON file." };
+    }
   }
 
   buildSnapshotObject(triggerEvent = "MANUAL_BACKUP", actorId = null, actorRole = null) {
@@ -618,7 +766,7 @@ class AuthManager {
       transactions: store ? store.getTransactions() : [],
       customers: store ? store.getRegisteredCustomers() : []
     };
-    const jsonCopy = JSON.stringify(payload, null, 2);
+    const jsonCopy = JSON.stringify(payload);
     return {
       snapshotId: "JSON-" + Date.now() + "-" + Math.floor(100 + Math.random() * 900),
       timestamp: payload.snapshotMeta.capturedAt,
@@ -837,10 +985,6 @@ class AuthManager {
       const el = document.getElementById("user-rec-new-id");
       if (el) el.value = this.generateUniqueUserId();
     });
-    document.getElementById("btn-gen-new-user-id")?.addEventListener("click", () => {
-      const el = document.getElementById("dev-new-user-id");
-      if (el) el.value = this.generateUniqueUserId();
-    });
 
     // Developer Access: Step 1 - Send Unique ID to Developer Email
     const formDevSendId = document.getElementById("form-dev-send-unique-id");
@@ -889,36 +1033,41 @@ class AuthManager {
       if (window.notifications) window.notifications.info("Signed Out", "Session closed.");
     });
 
-    // Developer Console: Create & Permit User
-    const formCreateUser = document.getElementById("form-dev-create-user");
-    formCreateUser?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const user = await this.createAndPermitUser({
-        uniqueId: document.getElementById("dev-new-user-id")?.value || "",
-        name: document.getElementById("dev-new-user-name").value,
-        email: document.getElementById("dev-new-user-email")?.value || "",
-        password: document.getElementById("dev-new-user-passcode").value,
-        notes: document.getElementById("dev-new-user-notes").value
-      });
-      if (user) {
-        formCreateUser.reset();
-        const uidInp = document.getElementById("dev-new-user-id");
-        if (uidInp) uidInp.value = this.generateUniqueUserId();
-        if (window.notifications) window.notifications.success("User ID Permitted", `Created ${user.name} with Unique ID: ${user.uniqueId}`);
-      }
-    });
-
-    // Vault Snapshot & Export buttons
-    document.getElementById("btn-dev-capture-snapshot")?.addEventListener("click", () => this.captureManualSnapshot());
-    document.getElementById("btn-dev-export-txns")?.addEventListener("click", () => {
-      if (!this.requireDeveloper("exporting Developer transaction archive")) return;
-      this.downloadJSON(`ApexFlow_Dev_Transaction_Copies_${new Date().toISOString().slice(0, 10)}.json`, this.getVault().transactionCopies);
-      if (window.notifications) window.notifications.success("Archive Downloaded", "All transaction history copies exported as JSON.");
-    });
+    // Developer Vault Toolbar Actions
     document.getElementById("btn-dev-export-vault")?.addEventListener("click", () => {
       if (!this.requireDeveloper("exporting Master Developer Vault")) return;
-      this.downloadJSON(`ApexFlow_Master_Developer_Vault_${new Date().toISOString().slice(0, 10)}.json`, this.getVault());
-      if (window.notifications) window.notifications.success("Vault Exported", "Complete Developer Storage JSON downloaded.");
+      this.downloadJSON(`ApexFlow_Developer_Vault_${new Date().toISOString().slice(0, 10)}.json`, {
+        ...this.getVault(),
+        salesData: window.appStore ? window.appStore.getTransactions() : []
+      });
+      if (window.notifications) window.notifications.success("Vault Exported", "Developer Vault JSON (users, transactions & sales data) downloaded.");
+    });
+    document.getElementById("btn-dev-sync-txns")?.addEventListener("click", () => {
+      if (!this.requireDeveloper("syncing user transactions")) return;
+      const added = this.syncStoreTransactionsToVault();
+      this.renderDeveloperConsole();
+      if (window.notifications) {
+        window.notifications.success("Vault Synced", added > 0 ? `Archived ${added} transaction(s) into Developer Vault.` : "Developer Vault is already up to date.");
+      }
+    });
+    const btnDevImport = document.getElementById("btn-dev-import-user-txns");
+    const inputDevImport = document.getElementById("input-dev-import-user-txns");
+    btnDevImport?.addEventListener("click", () => inputDevImport?.click());
+    inputDevImport?.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const res = this.importUserTransactionsJSON(ev.target.result);
+        if (res.ok) {
+          if (window.notifications) window.notifications.success("User Transactions Imported", `Merged ${res.count} new record(s) into Developer Storage.`);
+          if (window.analyticsManager) window.analyticsManager.render();
+        } else {
+          if (window.notifications) window.notifications.danger("Import Failed", res.error);
+        }
+        inputDevImport.value = "";
+      };
+      reader.readAsText(file);
     });
     document.getElementById("dev-txn-search")?.addEventListener("input", () => this.renderDeveloperConsole());
 
@@ -926,24 +1075,33 @@ class AuthManager {
     this.renderAuthGateState();
   }
 
+  escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   renderDeveloperConsole() {
     if (!this.isDeveloper()) return;
+    this.syncStoreTransactionsToVault();
     const vault = this.getVault();
     const cur = window.appStore ? window.appStore.getSettings().currency : "₹";
+    const salesTxns = window.appStore ? (window.appStore.getTransactions() || []) : [];
 
     const permittedCount = vault.users.filter(u => u.status === "permitted").length;
     const pendingCount = vault.users.filter(u => u.status === "pending").length;
-    const vaultKB = ((localStorage.getItem(this.VAULT_KEY) || "").length / 1024).toFixed(1);
+    const activeSales = salesTxns.filter(t => t.status !== "Refunded");
+    const totalSalesRevenue = activeSales.reduce((s, t) => s + Number(t.grandTotal || 0), 0);
 
     const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-    setTxt("dev-kpi-users", `${permittedCount} Active`);
-    setTxt("dev-kpi-pending", `${pendingCount} Pending Request${pendingCount !== 1 ? "s" : ""}`);
-    setTxt("dev-kpi-txn-copies", vault.transactionCopies.length);
-    setTxt("dev-kpi-json-copies", vault.jsonSnapshots.length);
-    setTxt("dev-kpi-storage-kb", `${vaultKB} KB`);
     setTxt("dev-active-id-display", vault.developer.developerId || "Not Set");
-    const newUserIdInp = document.getElementById("dev-new-user-id");
-    if (newUserIdInp && !newUserIdInp.value) newUserIdInp.value = this.generateUniqueUserId();
+    setTxt(
+      "dev-vault-summary",
+      `${vault.users.length} Users (${permittedCount} Active) • ${vault.transactionCopies.length} Txn Copies • ${cur}${totalSalesRevenue.toFixed(2)} Sales (${activeSales.length} Orders)`
+    );
 
     const pendingBadge = document.getElementById("sidebar-pending-users");
     if (pendingBadge) {
@@ -951,33 +1109,70 @@ class AuthManager {
       pendingBadge.style.display = pendingCount > 0 ? "inline-flex" : "none";
     }
 
+    const searchQ = (document.getElementById("dev-txn-search")?.value || "").trim().toLowerCase();
+
+    // Build per-user sales stats from Sales Data
+    const userStatsMap = {};
+    salesTxns.forEach(t => {
+      const uid = ((t.createdBy && t.createdBy.id) || "").toUpperCase();
+      if (!uid) return;
+      if (!userStatsMap[uid]) userStatsMap[uid] = { orders: 0, refunded: 0, salesTotal: 0, profitTotal: 0 };
+      if (t.status === "Refunded") {
+        userStatsMap[uid].refunded += 1;
+      } else {
+        userStatsMap[uid].orders += 1;
+        userStatsMap[uid].salesTotal += Number(t.grandTotal || 0);
+        userStatsMap[uid].profitTotal += Number(t.netProfit || 0);
+      }
+    });
+
+    // 1. Every User Details Table
     const usersBody = document.getElementById("dev-users-table-body");
     if (usersBody) {
-      if (vault.users.length === 0) {
-        usersBody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No users created or requested yet. Create a permitted user above to issue a Unique ID.</td></tr>`;
+      let usersList = vault.users;
+      if (searchQ) {
+        usersList = usersList.filter(u =>
+          (u.uniqueId || "").toLowerCase().includes(searchQ) ||
+          (u.name || "").toLowerCase().includes(searchQ) ||
+          (u.email || "").toLowerCase().includes(searchQ) ||
+          (u.notes || "").toLowerCase().includes(searchQ) ||
+          (u.status || "").toLowerCase().includes(searchQ)
+        );
+      }
+      if (usersList.length === 0) {
+        usersBody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--text-muted);">No users found in Developer Vault.</td></tr>`;
       } else {
-        usersBody.innerHTML = vault.users.map(u => {
+        usersBody.innerHTML = usersList.map(u => {
           const badgeCls = u.status === "permitted" ? "badge-success" : u.status === "pending" ? "badge-warning" : "badge-danger";
           const lastLogin = u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : "Never";
+          const created = u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "-";
+          const stats = userStatsMap[(u.uniqueId || "").toUpperCase()] || { orders: 0, refunded: 0, salesTotal: 0, profitTotal: 0 };
+          const safeId = this.escapeHtml(u.uniqueId);
           return `
             <tr>
               <td>
-                <span class="code-id-pill">${u.uniqueId}</span>
-                <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px;margin-left:4px;font-size:0.7rem;" onclick="authManager.copyText('${u.uniqueId}', 'Unique ID copied!')">Copy</button>
+                <span class="code-id-pill">${safeId}</span>
+                <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px;margin-left:4px;font-size:0.7rem;" onclick="authManager.copyText('${safeId}', 'Unique ID copied!')">Copy</button>
               </td>
               <td>
-                <strong>${u.name}</strong>
-                ${u.email ? `<div style="font-size:0.73rem;color:var(--accent-secondary);">${u.email}</div>` : `<div style="font-size:0.72rem;color:var(--text-muted);">Email pending first sign-in</div>`}
-                ${u.notes ? `<div style="font-size:0.72rem;color:var(--text-muted);">${u.notes}</div>` : ""}
+                <strong>${this.escapeHtml(u.name)}</strong>
+                ${u.email ? `<div style="font-size:0.74rem;color:var(--accent-secondary);">${this.escapeHtml(u.email)}</div>` : `<div style="font-size:0.72rem;color:var(--text-muted);">Email pending first sign-in</div>`}
+                ${u.notes ? `<div style="font-size:0.72rem;color:var(--text-muted);">${this.escapeHtml(u.notes)}</div>` : ""}
               </td>
-              <td><span class="badge ${badgeCls}">${u.status}</span></td>
-              <td style="font-size:0.75rem;color:var(--text-secondary);">All Features + Txn JSON<br><span style="color:var(--text-muted);">(No Developer Section)</span></td>
-              <td style="font-size:0.75rem;color:var(--text-muted);">${lastLogin}</td>
+              <td>
+                <span class="badge ${badgeCls}">${this.escapeHtml(u.status)}</span>
+                <div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;">Last: ${lastLogin}</div>
+                <div style="font-size:0.7rem;color:var(--text-muted);">Created: ${created}</div>
+              </td>
+              <td>
+                <div style="font-weight:600;font-size:0.8rem;color:var(--accent-secondary);">${cur}${stats.salesTotal.toFixed(2)}</div>
+                <div style="font-size:0.72rem;color:var(--text-muted);">${stats.orders} sale(s)${stats.refunded ? ` • ${stats.refunded} refund` : ""}</div>
+              </td>
               <td>
                 <div style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-                  ${u.status !== "permitted" ? `<button class="btn btn-success btn-sm" onclick="authManager.setUserStatus('${u.uniqueId}','permitted')">Permit</button>` : ""}
-                  ${u.status === "permitted" ? `<button class="btn btn-warning btn-sm" onclick="authManager.setUserStatus('${u.uniqueId}','revoked')">Revoke</button>` : ""}
-                  <button class="btn btn-outline-danger btn-sm" onclick="authManager.deleteUser('${u.uniqueId}')">Delete</button>
+                  ${u.status !== "permitted" ? `<button class="btn btn-success btn-sm" onclick="authManager.setUserStatus('${safeId}','permitted')">Permit</button>` : ""}
+                  ${u.status === "permitted" ? `<button class="btn btn-warning btn-sm" onclick="authManager.setUserStatus('${safeId}','revoked')">Revoke</button>` : ""}
+                  <button class="btn btn-outline-danger btn-sm" onclick="authManager.deleteUser('${safeId}')">Delete</button>
                 </div>
               </td>
             </tr>
@@ -986,62 +1181,125 @@ class AuthManager {
       }
     }
 
+    // 2. User Transaction Data Table
     const txnBody = document.getElementById("dev-txncopies-table-body");
-    const searchQ = (document.getElementById("dev-txn-search")?.value || "").trim().toLowerCase();
     if (txnBody) {
       let copies = vault.transactionCopies;
       if (searchQ) {
-        copies = copies.filter(c =>
-          c.invoiceNumber.toLowerCase().includes(searchQ) ||
-          c.actorId.toLowerCase().includes(searchQ) ||
-          c.actorName.toLowerCase().includes(searchQ) ||
-          c.eventType.toLowerCase().includes(searchQ)
-        );
+        copies = copies.filter(c => {
+          const txn = c.transaction || {};
+          const itemsText = (c.itemsSummary || (Array.isArray(txn.items) ? txn.items.map(i => i.name).join(" ") : "")).toLowerCase();
+          return (
+            (c.invoiceNumber || "").toLowerCase().includes(searchQ) ||
+            (c.actorId || "").toLowerCase().includes(searchQ) ||
+            (c.actorName || "").toLowerCase().includes(searchQ) ||
+            (c.actorEmail || "").toLowerCase().includes(searchQ) ||
+            (c.customerName || txn.customerName || "").toLowerCase().includes(searchQ) ||
+            (c.paymentMethod || txn.paymentMethod || "").toLowerCase().includes(searchQ) ||
+            (c.eventType || "").toLowerCase().includes(searchQ) ||
+            itemsText.includes(searchQ)
+          );
+        });
       }
       if (copies.length === 0) {
-        txnBody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No transaction history copies stored yet. Every sale or refund automatically saves a copy here.</td></tr>`;
+        txnBody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No user transaction data stored yet.</td></tr>`;
       } else {
-        txnBody.innerHTML = copies.map(c => `
-          <tr>
-            <td><span class="code-id-pill">${c.copyId}</span></td>
-            <td style="font-size:0.78rem;">${new Date(c.copiedAt).toLocaleString()}</td>
-            <td><span class="badge ${c.eventType === "REFUND" ? "badge-danger" : "badge-success"}">${c.eventType}</span></td>
-            <td>
-              <div style="font-weight:600;font-size:0.8rem;">${c.actorName}</div>
-              <div style="font-size:0.7rem;color:var(--text-muted);font-family:var(--font-mono);">${c.actorRole.toUpperCase()} • ${c.actorId}</div>
-            </td>
-            <td><strong>${c.invoiceNumber}</strong><div style="font-size:0.75rem;color:var(--accent-secondary);">${cur}${Number(c.grandTotal || 0).toFixed(2)}</div></td>
-            <td>
-              <div style="display:flex;gap:0.35rem;">
-                <button class="btn btn-secondary btn-sm" onclick="authManager.viewCopyJSON('${c.copyId}')">View JSON</button>
-                <button class="btn btn-secondary btn-sm" onclick="authManager.downloadCopyJSON('${c.copyId}')">Download</button>
-              </div>
-            </td>
-          </tr>
-        `).join("");
+        txnBody.innerHTML = copies.map(c => {
+          const txn = c.transaction || {};
+          const items = Array.isArray(txn.items) ? txn.items : [];
+          const itemsPreview = c.itemsSummary || items.map(i => `${i.name} ×${i.quantity}`).join(", ") || "—";
+          const customer = c.customerName || txn.customerName || "Walk-in Customer";
+          const payMethod = c.paymentMethod || txn.paymentMethod || "Cash";
+          const netProfit = c.netProfit !== undefined ? Number(c.netProfit) : Number(txn.netProfit || 0);
+          const safeCopyId = this.escapeHtml(c.copyId);
+          return `
+            <tr>
+              <td>
+                <span class="code-id-pill">${safeCopyId}</span>
+                <div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;">${new Date(c.copiedAt).toLocaleString()}</div>
+              </td>
+              <td><span class="badge ${c.eventType === "REFUND" ? "badge-danger" : "badge-success"}">${this.escapeHtml(c.eventType)}</span></td>
+              <td>
+                <div style="font-weight:600;font-size:0.8rem;">${this.escapeHtml(c.actorName)}</div>
+                <div style="font-size:0.7rem;color:var(--text-muted);font-family:var(--font-mono);">${this.escapeHtml((c.actorRole || "system").toUpperCase())} • ${this.escapeHtml(c.actorId)}</div>
+                ${c.actorEmail ? `<div style="font-size:0.7rem;color:var(--accent-secondary);">${this.escapeHtml(c.actorEmail)}</div>` : ""}
+              </td>
+              <td>
+                <div style="font-weight:600;font-size:0.8rem;">${this.escapeHtml(customer)} <span class="badge badge-secondary" style="margin-left:4px;">${this.escapeHtml(payMethod)}</span></div>
+                <div style="font-size:0.74rem;color:var(--text-secondary);margin-top:2px;max-width:260px;white-space:normal;">${this.escapeHtml(itemsPreview)}</div>
+              </td>
+              <td>
+                <strong>${this.escapeHtml(c.invoiceNumber)}</strong>
+                <div style="font-size:0.78rem;color:var(--accent-secondary);font-weight:600;">${cur}${Number(c.grandTotal || 0).toFixed(2)}</div>
+                <div style="font-size:0.7rem;color:var(--text-muted);">Profit: ${cur}${netProfit.toFixed(2)}</div>
+              </td>
+              <td>
+                <div style="display:flex;gap:0.35rem;flex-wrap:wrap;">
+                  <button class="btn btn-secondary btn-sm" onclick="authManager.viewCopyJSON('${safeCopyId}')">View JSON</button>
+                  <button class="btn btn-secondary btn-sm" onclick="authManager.downloadCopyJSON('${safeCopyId}')">Download</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join("");
       }
     }
 
-    const snapBody = document.getElementById("dev-snapshots-table-body");
-    if (snapBody) {
-      if (vault.jsonSnapshots.length === 0) {
-        snapBody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No JSON snapshots stored yet.</td></tr>`;
+    // 3. Sales Data Table
+    const salesBody = document.getElementById("dev-sales-table-body");
+    if (salesBody) {
+      let filteredSales = salesTxns;
+      if (searchQ) {
+        filteredSales = filteredSales.filter(t => {
+          const itemsStr = Array.isArray(t.items) ? t.items.map(i => i.name).join(" ").toLowerCase() : "";
+          const cb = t.createdBy || {};
+          return (
+            (t.invoiceNumber || "").toLowerCase().includes(searchQ) ||
+            (t.customerName || "").toLowerCase().includes(searchQ) ||
+            (t.paymentMethod || "").toLowerCase().includes(searchQ) ||
+            (t.status || "").toLowerCase().includes(searchQ) ||
+            (cb.name || "").toLowerCase().includes(searchQ) ||
+            (cb.id || "").toLowerCase().includes(searchQ) ||
+            (cb.email || "").toLowerCase().includes(searchQ) ||
+            itemsStr.includes(searchQ)
+          );
+        });
+      }
+      if (filteredSales.length === 0) {
+        salesBody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No sales data recorded yet.</td></tr>`;
       } else {
-        snapBody.innerHTML = vault.jsonSnapshots.map(s => `
-          <tr>
-            <td><span class="code-id-pill">${s.snapshotId}</span></td>
-            <td style="font-size:0.78rem;">${new Date(s.timestamp).toLocaleString()}</td>
-            <td><strong>${s.triggerEvent}</strong></td>
-            <td style="font-family:var(--font-mono);font-size:0.75rem;">${s.actorId}</td>
-            <td style="font-size:0.78rem;">${s.productCount} SKUs • ${s.txCount} Txns (${(s.byteSize / 1024).toFixed(1)} KB)</td>
-            <td>
-              <div style="display:flex;gap:0.35rem;">
-                <button class="btn btn-secondary btn-sm" onclick="authManager.viewSnapshotJSON('${s.snapshotId}')">View JSON</button>
-                <button class="btn btn-secondary btn-sm" onclick="authManager.downloadSnapshotJSON('${s.snapshotId}')">Download</button>
-              </div>
-            </td>
-          </tr>
-        `).join("");
+        salesBody.innerHTML = filteredSales.map(t => {
+          const cb = t.createdBy || { role: "system", id: "SYSTEM", name: "System", email: "" };
+          const items = Array.isArray(t.items) ? t.items : [];
+          const itemsPreview = items.map(i => `${i.name} ×${i.quantity}`).join(", ") || "—";
+          const isRefunded = t.status === "Refunded";
+          return `
+            <tr style="${isRefunded ? "opacity:0.65;" : ""}">
+              <td>
+                <strong>${this.escapeHtml(t.invoiceNumber)}</strong>
+                <div style="font-size:0.72rem;color:var(--text-muted);">${new Date(t.timestamp).toLocaleString()}</div>
+              </td>
+              <td>
+                <div style="font-weight:600;font-size:0.8rem;">${this.escapeHtml(cb.name || "User")}</div>
+                <div style="font-size:0.7rem;color:var(--text-muted);font-family:var(--font-mono);">${this.escapeHtml((cb.role || "user").toUpperCase())} • ${this.escapeHtml(cb.id || "-")}</div>
+                ${cb.email ? `<div style="font-size:0.7rem;color:var(--accent-secondary);">${this.escapeHtml(cb.email)}</div>` : ""}
+              </td>
+              <td>
+                <div style="font-weight:600;font-size:0.8rem;">${this.escapeHtml(t.customerName || "Walk-in Customer")}</div>
+                <span class="badge badge-secondary" style="margin-top:2px;">${this.escapeHtml(t.paymentMethod || "Cash")}</span>
+              </td>
+              <td style="font-size:0.75rem;color:var(--text-secondary);max-width:240px;white-space:normal;">${this.escapeHtml(itemsPreview)}</td>
+              <td style="font-size:0.74rem;color:var(--text-secondary);">
+                <div>Sub: ${cur}${Number(t.subtotal || 0).toFixed(2)} • Tax: ${cur}${Number(t.taxAmount || 0).toFixed(2)}</div>
+                <div>Disc: -${cur}${Number(t.discountAmount || 0).toFixed(2)} • <strong style="color:var(--accent-success);">Profit: ${cur}${Number(t.netProfit || 0).toFixed(2)}</strong></div>
+              </td>
+              <td>
+                <div style="font-weight:700;font-size:0.85rem;color:var(--accent-secondary);">${cur}${Number(t.grandTotal || 0).toFixed(2)}</div>
+                <span class="badge ${isRefunded ? "badge-danger" : "badge-success"}">${this.escapeHtml(t.status || "Completed")}</span>
+              </td>
+            </tr>
+          `;
+        }).join("");
       }
     }
   }
@@ -1082,13 +1340,19 @@ class AuthManager {
   viewSnapshotJSON(snapshotId) {
     if (!this.requireDeveloper("viewing JSON snapshots")) return;
     const snap = this.getVault().jsonSnapshots.find(s => s.snapshotId === snapshotId);
-    if (snap) this.openJsonViewer(`JSON Snapshot: ${snap.snapshotId}`, snap.jsonCopy, `${snap.snapshotId}.json`);
+    if (!snap) return;
+    let pretty = snap.jsonCopy;
+    try { pretty = JSON.stringify(JSON.parse(snap.jsonCopy), null, 2); } catch (e) { }
+    this.openJsonViewer(`JSON Snapshot: ${snap.snapshotId}`, pretty, `${snap.snapshotId}.json`);
   }
 
   downloadSnapshotJSON(snapshotId) {
     if (!this.requireDeveloper("downloading JSON snapshots")) return;
     const snap = this.getVault().jsonSnapshots.find(s => s.snapshotId === snapshotId);
-    if (snap) this.downloadJSON(`${snap.snapshotId}.json`, snap.jsonCopy);
+    if (!snap) return;
+    let pretty = snap.jsonCopy;
+    try { pretty = JSON.stringify(JSON.parse(snap.jsonCopy), null, 2); } catch (e) { }
+    this.downloadJSON(`${snap.snapshotId}.json`, pretty);
   }
 }
 

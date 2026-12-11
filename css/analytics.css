@@ -36,8 +36,8 @@
 
 .date-filter-btn.active {
   background: var(--accent-primary);
-  color: #fff;
-  box-shadow: 0 2px 8px var(--accent-primary-glow);
+  color: var(--accent-primary-text);
+  box-shadow: var(--shadow-sm);
 }
 
 /* Charts Grid */
@@ -48,7 +48,7 @@
   margin-bottom: 1.75rem;
 }
 
-.charts-grid > * {
+.charts-grid>* {
   min-width: 0;
 }
 
@@ -83,6 +83,7 @@
   stroke: rgba(255, 255, 255, 0.05);
   stroke-dasharray: 4 4;
 }
+
 [data-theme="light"] .chart-grid-line {
   stroke: rgba(0, 0, 0, 0.06);
 }
@@ -180,11 +181,13 @@
   color: #f59e0b;
   border-color: rgba(245, 158, 11, 0.4);
 }
+
 .rank-item:nth-child(2) .rank-badge {
   background: rgba(156, 163, 175, 0.15);
   color: #9ca3af;
   border-color: rgba(156, 163, 175, 0.4);
 }
+
 .rank-item:nth-child(3) .rank-badge {
   background: rgba(180, 83, 9, 0.15);
   color: #d97706;
@@ -245,6 +248,7 @@
   .charts-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
   .charts-grid:has(> :nth-child(3)) .chart-card {
     grid-column: 1 / -1;
   }
@@ -260,22 +264,27 @@
   .analytics-header-bar {
     gap: 0.75rem;
   }
+
   .date-filter-group {
     width: 100%;
     overflow-x: auto;
   }
+
   .date-filter-btn {
     flex: 1;
     white-space: nowrap;
     text-align: center;
     padding: 0.45rem 0.6rem;
   }
+
   #btn-export-sales-csv {
     width: 100%;
   }
+
   .chart-card {
     min-height: 260px;
   }
+
   .chart-canvas-wrapper {
     height: 200px;
   }

@@ -1,0 +1,443 @@
+/**
+ * ApexFlow Offline-First IndexedDB Storage (Dexie.js) & Background Sync Engine
+ */
+
+class OfflineSyncManager {
+  constructor() {
+    this.LAST_SYNC_KEY = "apex_sync_last_time_v1";
+    this.API_BASE_KEY = "apex_sync_api_url_v1";
+    this.DEFAULT_API_URL = "http://localhost:8000";
+    this.isSyncing = false;
+    this.serverReachable = navigator.onLine;
+    this.db = null;
+
+    if (typeof window.Dexie === "function") {
+      this.db = new window.Dexie("ApexFlowSyncDB");
+      this.db.version(1).stores({
+        products: "sku, name, stock_quantity, updated_at",
+        pending_sync: "client_event_id, sku, movement_type, quantity_delta, reason, timestamp, status"
+      });
+    } else {
+      console.warn("Dexie.js is not loaded; IndexedDB offline queue unavailable.");
+    }
+  }
+
+  getApiBaseUrl() {
+    return (localStorage.getItem(this.API_BASE_KEY) || this.DEFAULT_API_URL).replace(/\/+$/, "");
+  }
+
+  setApiBaseUrl(url) {
+    const clean = (url || "").trim().replace(/\/+$/, "") || this.DEFAULT_API_URL;
+    localStorage.setItem(this.API_BASE_KEY, clean);
+    return clean;
+  }
+
+  getLastSyncTime() {
+    return localStorage.getItem(this.LAST_SYNC_KEY) || "";
+  }
+
+  setLastSyncTime(isoTimestamp) {
+    if (isoTimestamp) localStorage.setItem(this.LAST_SYNC_KEY, isoTimestamp);
+  }
+
+  generateEventUUID() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === "x" ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+
+  async init() {
+    this.bindUI();
+    await this.hydrateLocalProductsFromStore();
+    await this.refreshSyncStatusUI();
+
+    window.addEventListener("online", () => {
+      this.refreshSyncStatusUI();
+      this.syncNow();
+    });
+    window.addEventListener("offline", () => {
+      this.serverReachable = false;
+      this.refreshSyncStatusUI();
+    });
+
+    if (navigator.onLine) {
+      await this.syncNow();
+    }
+  }
+
+  bindUI() {
+    const pill = document.getElementById("sync-status-pill");
+    const modal = document.getElementById("modal-sync-status");
+    const apiInput = document.getElementById("sync-api-url-input");
+    const btnSyncNow = document.getElementById("btn-sync-now");
+
+    pill?.addEventListener("click", async () => {
+      if (apiInput) apiInput.value = this.getApiBaseUrl();
+      await this.renderSyncQueueModal();
+      if (modal) modal.classList.add("active");
+    });
+
+    btnSyncNow?.addEventListener("click", async () => {
+      if (apiInput) this.setApiBaseUrl(apiInput.value);
+      await this.syncNow({ manual: true });
+      await this.renderSyncQueueModal();
+    });
+  }
+
+  async hydrateLocalProductsFromStore() {
+    if (!this.db || !window.appStore) return;
+    const storeProducts = window.appStore.getProducts() || [];
+    if (storeProducts.length === 0) return;
+
+    const existing = await this.db.products.toArray();
+    const existingBySku = new Map(existing.map(p => [p.sku, p]));
+    const toPut = [];
+    const now = new Date().toISOString();
+
+    for (const sp of storeProducts) {
+      if (!sp.sku) continue;
+      if (!existingBySku.has(sp.sku)) {
+        toPut.push({
+          sku: sp.sku,
+          name: sp.name,
+          stock_quantity: Math.max(0, Number(sp.stock || 0)),
+          updated_at: now
+        });
+      }
+    }
+    if (toPut.length > 0) {
+      await this.db.products.bulkPut(toPut);
+    }
+  }
+
+  async upsertProductCache(product) {
+    if (!this.db || !product || !product.sku) return;
+    await this.db.products.put({
+      sku: product.sku,
+      name: product.name,
+      stock_quantity: Math.max(0, Number(product.stock_quantity !== undefined ? product.stock_quantity : product.stock || 0)),
+      updated_at: product.updated_at || new Date().toISOString()
+    });
+    await this.refreshSyncStatusUI();
+  }
+
+  async ensureProductOnServer(product) {
+    if (!navigator.onLine || !product || !product.sku) return;
+    try {
+      await fetch(`${this.getApiBaseUrl()}/products`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sku: product.sku,
+          name: product.name,
+          stock_quantity: Math.max(0, Number(product.stock || 0))
+        })
+      });
+    } catch (e) {
+      // Non-fatal when backend is offline
+    }
+  }
+
+  async searchProductsOffline(query = "") {
+    if (!this.db) return [];
+    const q = query.trim().toLowerCase();
+    const all = await this.db.products.toArray();
+    if (!q) return all;
+    return all.filter(p =>
+      (p.sku || "").toLowerCase().includes(q) ||
+      (p.name || "").toLowerCase().includes(q)
+    );
+  }
+
+  /**
+   * Optimistic UI workflow: update local IndexedDB products cache immediately
+   * and enqueue an idempotent event into pending_sync.
+   */
+  async recordStockMovement({ sku, name = "", movement_type, quantity_delta, reason = "" }) {
+    if (!this.db || !sku || !quantity_delta) return null;
+
+    const cleanSku = String(sku).trim();
+    const delta = parseInt(quantity_delta, 10);
+    if (!delta) return null;
+
+    const now = new Date().toISOString();
+    const event = {
+      client_event_id: this.generateEventUUID(),
+      sku: cleanSku,
+      movement_type: movement_type || (delta > 0 ? "IN" : "OUT"),
+      quantity_delta: delta,
+      reason: String(reason || "").slice(0, 200),
+      timestamp: now,
+      status: "pending"
+    };
+
+    await this.db.transaction("rw", this.db.products, this.db.pending_sync, async () => {
+      const existing = await this.db.products.get(cleanSku);
+      const storeProd = !existing && window.appStore
+        ? window.appStore.getProducts().find(p => p.sku === cleanSku)
+        : null;
+      const baseStock = existing
+        ? Number(existing.stock_quantity || 0)
+        : Number(storeProd ? storeProd.stock : 0);
+
+      await this.db.products.put({
+        sku: cleanSku,
+        name: (existing && existing.name) || name || (storeProd && storeProd.name) || cleanSku,
+        stock_quantity: Math.max(0, baseStock + delta),
+        updated_at: now
+      });
+
+      await this.db.pending_sync.put(event);
+    });
+
+    await this.refreshSyncStatusUI();
+    if (navigator.onLine) {
+      this.syncNow();
+    }
+    return event;
+  }
+
+  async syncNow({ manual = false } = {}) {
+    if (!this.db || this.isSyncing) return;
+    if (!navigator.onLine) {
+      this.serverReachable = false;
+      await this.refreshSyncStatusUI();
+      return;
+    }
+
+    this.isSyncing = true;
+    await this.refreshSyncStatusUI();
+
+    const apiBase = this.getApiBaseUrl();
+    let conflictCount = 0;
+
+    try {
+      // 1. Push local pending movements sorted chronologically
+      const allQueued = await this.db.pending_sync.orderBy("timestamp").toArray();
+      const pushable = allQueued.filter(ev => ev.status === "pending" || ev.status === "error");
+
+      if (pushable.length > 0) {
+        const res = await fetch(`${apiBase}/stock-movements/sync`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ movements: pushable })
+        });
+        if (!res.ok) {
+          throw new Error(`Sync push failed (HTTP ${res.status})`);
+        }
+
+        const data = await res.json();
+        const results = Array.isArray(data.results) ? data.results : [];
+
+        for (const item of results) {
+          if (item.status === "applied" || item.status === "duplicate_ignored") {
+            await this.db.pending_sync.delete(item.client_event_id);
+          } else if (item.status === "conflict_insufficient_stock") {
+            conflictCount++;
+            await this.db.pending_sync.update(item.client_event_id, {
+              status: "conflict_insufficient_stock",
+              available_stock: item.available_stock,
+              detail: item.detail || "Insufficient server stock"
+            });
+          } else {
+            await this.db.pending_sync.update(item.client_event_id, {
+              status: "error",
+              detail: item.detail || "Sync error"
+            });
+          }
+        }
+      }
+
+      // 2. Pull incremental server product updates
+      const since = this.getLastSyncTime();
+      const url = since
+        ? `${apiBase}/products?since=${encodeURIComponent(since)}`
+        : `${apiBase}/products`;
+
+      const pullRes = await fetch(url);
+      if (!pullRes.ok) {
+        throw new Error(`Product pull failed (HTTP ${pullRes.status})`);
+      }
+
+      const pullData = await pullRes.json();
+      const serverProducts = Array.isArray(pullData.products)
+        ? pullData.products
+        : (Array.isArray(pullData) ? pullData : []);
+
+      if (serverProducts.length > 0) {
+        const unresolved = await this.db.pending_sync.toArray();
+        const unresolvedSkus = new Set(unresolved.map(u => u.sku));
+
+        const cacheBatch = serverProducts.map(sp => ({
+          sku: sp.sku,
+          name: sp.name,
+          stock_quantity: Number(sp.stock_quantity || 0),
+          updated_at: sp.updated_at
+        }));
+        await this.db.products.bulkPut(cacheBatch);
+
+        this.reconcileStoreProducts(serverProducts, unresolvedSkus);
+      }
+
+      if (pullData.server_time) {
+        this.setLastSyncTime(pullData.server_time);
+      }
+
+      this.serverReachable = true;
+
+      if (conflictCount > 0 && window.notifications) {
+        window.notifications.warning(
+          "Sync Conflict Detected",
+          `${conflictCount} offline stock movement(s) exceeded server stock. Click Sync Status to review.`
+        );
+      } else if (manual && window.notifications) {
+        window.notifications.success("Sync Complete", "Local IndexedDB cache and PostgreSQL backend are in sync.");
+      }
+    } catch (err) {
+      this.serverReachable = false;
+      if (manual && window.notifications) {
+        window.notifications.warning("Sync Deferred", `Backend unavailable at ${apiBase}. Changes remain safely queued offline.`);
+      }
+    } finally {
+      this.isSyncing = false;
+      await this.refreshSyncStatusUI();
+      if (document.getElementById("modal-sync-status")?.classList.contains("active")) {
+        await this.renderSyncQueueModal();
+      }
+    }
+  }
+
+  reconcileStoreProducts(serverProducts, unresolvedSkus) {
+    if (!window.appStore) return;
+    const localProducts = window.appStore.getProducts();
+    let modified = false;
+
+    for (const sp of serverProducts) {
+      if (unresolvedSkus.has(sp.sku)) continue;
+      const idx = localProducts.findIndex(lp => lp.sku === sp.sku);
+      if (idx !== -1 && Number(localProducts[idx].stock) !== Number(sp.stock_quantity)) {
+        localProducts[idx].stock = Number(sp.stock_quantity);
+        modified = true;
+      }
+    }
+
+    if (modified) {
+      localStorage.setItem(window.appStore.STORAGE_KEYS.PRODUCTS, JSON.stringify(localProducts));
+      window.appStore.emit("products:updated", localProducts);
+    }
+  }
+
+  async resolveConflictEvent(clientEventId) {
+    if (!this.db) return;
+    await this.db.pending_sync.delete(clientEventId);
+    await this.refreshSyncStatusUI();
+    await this.renderSyncQueueModal();
+    if (navigator.onLine) await this.syncNow();
+  }
+
+  async getQueueStats() {
+    if (!this.db) return { pending: 0, conflicts: 0, cachedProducts: 0, items: [] };
+    const [items, cachedProducts] = await Promise.all([
+      this.db.pending_sync.orderBy("timestamp").toArray(),
+      this.db.products.count()
+    ]);
+    const conflicts = items.filter(i => i.status === "conflict_insufficient_stock").length;
+    const pending = items.filter(i => i.status !== "conflict_insufficient_stock").length;
+    return { pending, conflicts, total: items.length, cachedProducts, items };
+  }
+
+  async refreshSyncStatusUI() {
+    const pill = document.getElementById("sync-status-pill");
+    const dot = document.getElementById("sync-status-dot");
+    const text = document.getElementById("sync-status-text");
+    const badge = document.getElementById("sync-pending-badge");
+    if (!pill || !dot || !text || !badge) return;
+
+    const stats = await this.getQueueStats();
+    const online = navigator.onLine;
+
+    pill.classList.remove("is-offline", "is-syncing", "is-conflict");
+
+    if (this.isSyncing) {
+      pill.classList.add("is-syncing");
+      text.textContent = "Syncing...";
+    } else if (!online) {
+      pill.classList.add("is-offline");
+      text.textContent = "Offline";
+    } else if (stats.conflicts > 0) {
+      pill.classList.add("is-conflict");
+      text.textContent = "Sync Conflict";
+    } else if (!this.serverReachable && stats.pending > 0) {
+      pill.classList.add("is-offline");
+      text.textContent = "API Queued";
+    } else {
+      text.textContent = "Online";
+    }
+
+    const totalUnsynced = stats.total;
+    if (totalUnsynced > 0) {
+      badge.textContent = String(totalUnsynced);
+      badge.style.display = "inline-flex";
+    } else {
+      badge.style.display = "none";
+    }
+  }
+
+  escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  async renderSyncQueueModal() {
+    const stats = await this.getQueueStats();
+    const stateEl = document.getElementById("sync-modal-conn-state");
+    const lastEl = document.getElementById("sync-modal-last-time");
+    const cachedEl = document.getElementById("sync-modal-cached-count");
+    const tbody = document.getElementById("sync-queue-body");
+
+    if (stateEl) {
+      stateEl.textContent = navigator.onLine
+        ? (this.serverReachable ? "Online (Connected)" : "Online (Local Queue Only)")
+        : "Offline";
+    }
+    if (lastEl) {
+      const ls = this.getLastSyncTime();
+      lastEl.textContent = ls ? new Date(ls).toLocaleString() : "Not synced yet";
+    }
+    if (cachedEl) cachedEl.textContent = `${stats.cachedProducts} SKUs`;
+
+    if (!tbody) return;
+    if (stats.items.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:1.5rem;color:var(--text-muted);">No pending or conflicted stock movements in IndexedDB queue.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = stats.items.map(ev => {
+      const isConflict = ev.status === "conflict_insufficient_stock";
+      const badgeCls = isConflict ? "badge-danger" : (ev.status === "error" ? "badge-warning" : "badge-secondary");
+      const safeId = this.escapeHtml(ev.client_event_id);
+      return `
+        <tr>
+          <td style="font-family:var(--font-mono);font-size:0.75rem;">${this.escapeHtml(ev.sku)}</td>
+          <td>${this.escapeHtml(ev.movement_type)} (${ev.quantity_delta > 0 ? "+" : ""}${Number(ev.quantity_delta)})</td>
+          <td><span class="badge ${badgeCls}">${this.escapeHtml(ev.status)}</span>${ev.detail ? `<div style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">${this.escapeHtml(ev.detail)}</div>` : ""}</td>
+          <td style="font-size:0.74rem;color:var(--text-muted);">${new Date(ev.timestamp).toLocaleString()}</td>
+          <td>
+            <button type="button" class="btn btn-outline-danger btn-sm" onclick="syncManager.resolveConflictEvent('${safeId}')">Dismiss</button>
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+}
+
+window.syncManager = new OfflineSyncManager();

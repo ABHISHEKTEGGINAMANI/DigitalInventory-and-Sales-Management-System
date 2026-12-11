@@ -184,7 +184,8 @@
       <!-- DEVELOPER EMAIL & UNIQUE ID ACCESS PANEL -->
       <div class="auth-panel" id="auth-panel-developer">
         <div class="dev-access-banner">
-          <strong>Developer Access:</strong> Enter your authorized Developer Email ID to receive a <strong>Unique ID</strong> via email, then enter that Unique ID below to permit Developer access.
+          <strong>Developer Access:</strong> Enter your authorized Developer Email ID to receive a <strong>Unique
+            ID</strong> via email, then enter that Unique ID below to permit Developer access.
         </div>
         <div class="auth-error" id="auth-dev-error"></div>
         <div class="auth-warning-box" id="dev-login-status"></div>
@@ -228,9 +229,9 @@
       </div>
 
       <nav class="sidebar-nav">
-        <div class="nav-section-title">Core Operations</div>
+        <div class="nav-section-title user-only">Core Operations</div>
 
-        <a class="nav-item active" data-view="dashboard" id="nav-dashboard">
+        <a class="nav-item active user-only" data-view="dashboard" id="nav-dashboard">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <rect x="3" y="3" width="7" height="9" rx="1"></rect>
             <rect x="14" y="3" width="7" height="5" rx="1"></rect>
@@ -240,7 +241,7 @@
           <span>Dashboard</span>
         </a>
 
-        <a class="nav-item" data-view="pos" id="nav-pos">
+        <a class="nav-item user-only" data-view="pos" id="nav-pos">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <rect x="2" y="4" width="20" height="16" rx="2"></rect>
             <line x1="2" y1="10" x2="22" y2="10"></line>
@@ -250,7 +251,7 @@
           <span>POS Billing</span>
         </a>
 
-        <a class="nav-item" data-view="inventory" id="nav-inventory">
+        <a class="nav-item user-only" data-view="inventory" id="nav-inventory">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
           </svg>
@@ -259,7 +260,7 @@
             Add</button>
         </a>
 
-        <a class="nav-item" data-view="alerts" id="nav-alerts">
+        <a class="nav-item user-only" data-view="alerts" id="nav-alerts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
             <line x1="12" y1="9" x2="12" y2="13"></line>
@@ -269,9 +270,9 @@
           <span class="nav-badge" id="sidebar-low-stock-count" style="display:none;">0</span>
         </a>
 
-        <div class="nav-section-title">Customers & CRM</div>
+        <div class="nav-section-title user-only">Customers &amp; CRM</div>
 
-        <a class="nav-item" data-view="customers" id="nav-customers">
+        <a class="nav-item user-only" data-view="customers" id="nav-customers">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
             <circle cx="9" cy="7" r="4"></circle>
@@ -283,9 +284,9 @@
             style="margin-left:auto; font-size:0.7rem; padding:1px 6px;">VIP</span>
         </a>
 
-        <div class="nav-section-title">Reports & Intel</div>
+        <div class="nav-section-title user-only">Reports &amp; Intel</div>
 
-        <a class="nav-item" data-view="analytics" id="nav-analytics">
+        <a class="nav-item user-only" data-view="analytics" id="nav-analytics">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <line x1="18" y1="20" x2="18" y2="10"></line>
             <line x1="12" y1="20" x2="12" y2="4"></line>
@@ -294,7 +295,7 @@
           <span>Sales Analytics</span>
         </a>
 
-        <a class="nav-item" data-view="settings" id="nav-settings">
+        <a class="nav-item user-only" data-view="settings" id="nav-settings">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <circle cx="12" cy="12" r="3"></circle>
             <path
@@ -326,7 +327,7 @@
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-logout" title="Sign Out">Sign Out</button>
         </div>
-        <div class="quick-stock-stat" data-navigate="alerts">
+        <div class="quick-stock-stat user-only" data-navigate="alerts">
           <div class="stock-stat-info">
             <span class="stock-stat-title">Low Stock Alert</span>
             <span class="stock-stat-desc">Click to view items</span>
@@ -356,8 +357,16 @@
         </div>
 
         <div class="header-right">
+          <!-- Offline-First Sync Status Indicator -->
+          <button type="button" class="sync-status-pill user-only" id="sync-status-pill"
+            title="Offline Sync Status & Pending Queue (Click to inspect / sync)">
+            <span class="sync-status-dot" id="sync-status-dot"></span>
+            <span id="sync-status-text">Online</span>
+            <span class="sync-pending-badge" id="sync-pending-badge" style="display:none;">0</span>
+          </button>
+
           <!-- Fast Add Product shortcut -->
-          <button class="btn btn-secondary btn-sm" data-action="add-product" id="btn-header-add-product"
+          <button class="btn btn-secondary btn-sm user-only" data-action="add-product" id="btn-header-add-product"
             title="Add New Product to Catalog (F7 / Alt+N)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
               <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -367,7 +376,7 @@
           </button>
 
           <!-- Fast POS shortcut -->
-          <button class="btn btn-primary btn-sm" data-navigate="pos" title="Open POS Billing (F1)">
+          <button class="btn btn-primary btn-sm user-only" data-navigate="pos" title="Open POS Billing (F1)">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
               <line x1="12" y1="5" x2="12" y2="19"></line>
               <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -396,7 +405,7 @@
       <div class="content-area">
 
         <!-- 1. DASHBOARD VIEW -->
-        <section class="view-section active" id="view-dashboard">
+        <section class="view-section active user-only" id="view-dashboard">
 
           <!-- Low Stock Emergency Banner -->
           <div class="alert-banner" id="low-stock-alert-banner" style="display:none;">
@@ -563,7 +572,7 @@
         </section>
 
         <!-- 2. POS BILLING VIEW -->
-        <section class="view-section" id="view-pos">
+        <section class="view-section user-only" id="view-pos">
           <div class="pos-container">
 
             <!-- Left: Catalog & Search -->
@@ -707,7 +716,7 @@
         </section>
 
         <!-- 3. INVENTORY VIEW -->
-        <section class="view-section" id="view-inventory">
+        <section class="view-section user-only" id="view-inventory">
 
           <!-- Inventory KPI Strip -->
           <div class="kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));">
@@ -795,7 +804,7 @@
         </section>
 
         <!-- 4. LOW-STOCK ALERT & PROCUREMENT VIEW -->
-        <section class="view-section" id="view-alerts">
+        <section class="view-section user-only" id="view-alerts">
           <div class="card"
             style="margin-bottom:1.5rem; background: linear-gradient(135deg, rgba(245, 158, 11, 0.08) 0%, rgba(239, 68, 68, 0.08) 100%); border-color: rgba(245, 158, 11, 0.3);">
             <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:1rem;">
@@ -840,7 +849,7 @@
         </section>
 
         <!-- 5. SALES ANALYTICS & REPORTS VIEW -->
-        <section class="view-section" id="view-analytics">
+        <section class="view-section user-only" id="view-analytics">
 
           <div class="analytics-header-bar">
             <div class="date-filter-group">
@@ -977,7 +986,7 @@
         </section>
 
         <!-- 5. REGULAR CUSTOMERS COMPARTMENT -->
-        <section class="view-section" id="view-customers">
+        <section class="view-section user-only" id="view-customers">
 
           <!-- VIP Customer Intelligence KPI Cards -->
           <div class="kpi-grid">
@@ -1143,7 +1152,7 @@
         </section>
 
         <!-- 6. SETTINGS VIEW -->
-        <section class="view-section" id="view-settings">
+        <section class="view-section user-only" id="view-settings">
           <div class="card" style="max-width: 800px; margin: 0 auto 1.5rem;">
             <div class="card-header">
               <div class="card-title">Business Profile & POS Configurations</div>
@@ -1264,185 +1273,95 @@
           </div>
         </section>
 
-        <!-- 7. DEVELOPER CONSOLE & IMMUTABLE STORAGE VAULT (DEVELOPER ONLY) -->
+        <!-- 7. DEVELOPER VAULT ONLY (DEVELOPER SECTION) -->
         <section class="view-section dev-only" id="view-developer">
-          <div class="kpi-grid">
-            <div class="card kpi-card info">
-              <div class="kpi-label">Permitted Users</div>
-              <div class="kpi-value" id="dev-kpi-users">0 Active</div>
-              <div class="kpi-trend trend-neutral"><span id="dev-kpi-pending">0 Pending Requests</span></div>
-            </div>
-            <div class="card kpi-card success">
-              <div class="kpi-label">Transaction Copies</div>
-              <div class="kpi-value" id="dev-kpi-txn-copies">0</div>
-              <div class="kpi-trend trend-up"><span>Immutable Developer copies</span></div>
-            </div>
-            <div class="card kpi-card">
-              <div class="kpi-label">JSON Snapshots</div>
-              <div class="kpi-value" id="dev-kpi-json-copies">0</div>
-              <div class="kpi-trend trend-up"><span>Auto-captured JSON backups</span></div>
-            </div>
-            <div class="card kpi-card warning">
-              <div class="kpi-label">Developer Vault Size</div>
-              <div class="kpi-value" id="dev-kpi-storage-kb">0 KB</div>
-              <div class="kpi-trend trend-neutral"><span>Stored in Developer Storage</span></div>
-            </div>
-          </div>
-
-          <div class="dev-grid-2">
-            <!-- Issue & Permit Unique User ID -->
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">Issue &amp; Permit Unique User ID</div>
-                  <div class="card-subtitle">Create a new User account with a unique ID permitted for login</div>
-                </div>
-              </div>
-              <form id="form-dev-create-user">
-                <div class="form-group">
-                  <label class="form-label">Unique User ID *</label>
-                  <div style="display:flex; gap:0.5rem;">
-                    <input type="text" class="form-control" id="dev-new-user-id" placeholder="e.g. USR-A1B2C3"
-                      style="font-family:var(--font-mono); text-transform:uppercase;" required>
-                    <button type="button" class="btn btn-secondary btn-sm" id="btn-gen-new-user-id"
-                      title="Generate new unique User ID">Generate</button>
-                  </div>
-                </div>
-                <div class="form-row">
-                  <div class="form-group">
-                    <label class="form-label">User Full Name *</label>
-                    <input type="text" class="form-control" id="dev-new-user-name" placeholder="e.g. Priya Sharma"
-                      required>
-                  </div>
-                  <div class="form-group">
-                    <label class="form-label">User Email ID</label>
-                    <input type="email" class="form-control" id="dev-new-user-email" placeholder="user@example.com">
-                  </div>
-                </div>
-                <div class="form-group">
-                  <label class="form-label">Password / Passcode (optional)</label>
-                  <input type="text" class="form-control" id="dev-new-user-passcode"
-                    placeholder="Optional initial password">
-                </div>
-                <div class="auth-info-box" style="margin-bottom:1rem;">
-                  Permitted users receive access to all store features &amp; transaction history JSON exports, while the
-                  <strong>Developer Section</strong> remains restricted to you only.
-                </div>
-                <div class="form-group">
-                  <label class="form-label">Notes</label>
-                  <input type="text" class="form-control" id="dev-new-user-notes"
-                    placeholder="Shift, counter, or role notes">
-                </div>
-                <button type="submit" class="btn btn-primary" style="width:100%;">Generate Unique ID &amp; Permit
-                  User</button>
-              </form>
-            </div>
-
-            <!-- Developer Account & Vault Backup Controls -->
-            <div class="card">
-              <div class="card-header card-header-wrap">
-                <div>
-                  <div class="card-title">Developer Vault Controls</div>
-                  <div class="card-subtitle">Active ID: <strong id="dev-active-id-display">-</strong> • Registered
-                    Recovery Gmail configured</div>
-                </div>
-              </div>
-              <div class="auth-info-box" style="margin-bottom:1rem;">
-                All User Unique IDs, permissions, every transaction history copy, and master JSON snapshots are stored
-                securely inside Developer Storage.
-              </div>
-              <div class="settings-backup-actions">
-                <button type="button" class="btn btn-primary btn-sm" id="btn-dev-capture-snapshot">Capture JSON
-                  Snapshot</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-dev-export-txns">Export All Txn
-                  Copies</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-dev-export-vault">Export Master Vault
-                  JSON</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- User Access Permissions Table -->
-          <div class="card" style="margin-bottom:1.5rem;">
-            <div class="card-header">
-              <div>
-                <div class="card-title">User Unique IDs &amp; Permissions</div>
-                <div class="card-subtitle">Permit pending requests, revoke access immediately, or copy Unique IDs</div>
-              </div>
-            </div>
-            <div class="table-responsive">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Unique ID</th>
-                    <th>User</th>
-                    <th>Status</th>
-                    <th>Permissions</th>
-                    <th>Last Login</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody id="dev-users-table-body"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- Transaction History Copies Table -->
-          <div class="card" style="margin-bottom:1.5rem;">
-            <div class="card-header card-header-wrap">
-              <div>
-                <div class="card-title">Developer Storage: Every Transaction History Copy</div>
-                <div class="card-subtitle">Every sale and refund automatically writes an immutable copy here</div>
-              </div>
-              <div class="search-box ledger-search-box">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                  <circle cx="11" cy="11" r="8"></circle>
-                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                </svg>
-                <input type="text" class="form-control" id="dev-txn-search"
-                  placeholder="Filter invoice, user ID, type...">
-              </div>
-            </div>
-            <div class="table-responsive">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Copy ID</th>
-                    <th>Copied At</th>
-                    <th>Event</th>
-                    <th>Actor (Role &amp; ID)</th>
-                    <th>Invoice &amp; Total</th>
-                    <th>JSON Copy</th>
-                  </tr>
-                </thead>
-                <tbody id="dev-txncopies-table-body"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- JSON Snapshots Table -->
           <div class="card">
-            <div class="card-header">
+            <div class="card-header card-header-wrap" style="margin-bottom:1.25rem;">
               <div>
-                <div class="card-title">Developer Storage: Full JSON Snapshot Copies</div>
-                <div class="card-subtitle">Complete JSON database snapshots automatically archived on every transaction
+                <div class="card-title">Developer Vault</div>
+                <div class="card-subtitle">
+                  Active ID: <strong id="dev-active-id-display">-</strong> • <span id="dev-vault-summary">0 Users • 0 Transactions • ₹0.00 Sales</span>
                 </div>
               </div>
+              <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+                <div class="search-box ledger-search-box" style="margin:0;">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                  </svg>
+                  <input type="text" class="form-control" id="dev-txn-search"
+                    placeholder="Search user, invoice, customer, item...">
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-dev-sync-txns">Sync Data</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-dev-import-user-txns">Import User JSON</button>
+                <input type="file" id="input-dev-import-user-txns" accept=".json" style="display:none;">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-dev-export-vault">Export Vault JSON</button>
+              </div>
             </div>
-            <div class="table-responsive">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Snapshot ID</th>
-                    <th>Captured At</th>
-                    <th>Trigger Event</th>
-                    <th>Actor ID</th>
-                    <th>Contents</th>
-                    <th>JSON Copy</th>
-                  </tr>
-                </thead>
-                <tbody id="dev-snapshots-table-body"></tbody>
-              </table>
+
+            <!-- 1. Every User Details -->
+            <div style="margin-bottom:1.75rem;">
+              <div style="font-family:var(--font-display); font-size:0.95rem; font-weight:700; margin-bottom:0.65rem;">
+                Every User Details &amp; Access
+              </div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Unique ID</th>
+                      <th>User Details</th>
+                      <th>Status &amp; Last Login</th>
+                      <th>User Sales &amp; Txns</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dev-users-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 2. User Transaction Data -->
+            <div style="margin-bottom:1.75rem;">
+              <div style="font-family:var(--font-display); font-size:0.95rem; font-weight:700; margin-bottom:0.65rem;">
+                User Transaction Data
+              </div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Copy ID &amp; Time</th>
+                      <th>Event</th>
+                      <th>User (Name, ID &amp; Email)</th>
+                      <th>Customer &amp; Items</th>
+                      <th>Invoice &amp; Total</th>
+                      <th>JSON Copy</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dev-txncopies-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 3. Sales Data -->
+            <div>
+              <div style="font-family:var(--font-display); font-size:0.95rem; font-weight:700; margin-bottom:0.65rem;">
+                Sales Data
+              </div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Invoice &amp; Date</th>
+                      <th>Sold By (User)</th>
+                      <th>Customer &amp; Payment</th>
+                      <th>Items Sold</th>
+                      <th>Breakdown</th>
+                      <th>Total &amp; Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dev-sales-table-body"></tbody>
+                </table>
+              </div>
             </div>
           </div>
         </section>
@@ -1797,13 +1716,67 @@
     </div>
   </div>
 
+  <!-- 8. OFFLINE-FIRST SYNC & CONFLICT QUEUE MODAL -->
+  <div class="modal-overlay" id="modal-sync-status">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 class="modal-title">Offline Sync &amp; Pending Queue (IndexedDB / PostgreSQL)</h3>
+        <button class="btn-icon modal-close-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="kpi-grid" style="margin-bottom:1rem;">
+          <div class="card kpi-card" style="padding:0.9rem;">
+            <div class="kpi-label">Connection</div>
+            <div class="kpi-value" id="sync-modal-conn-state" style="font-size:1rem;">Checking...</div>
+          </div>
+          <div class="card kpi-card" style="padding:0.9rem;">
+            <div class="kpi-label">Last Server Sync</div>
+            <div class="kpi-value" id="sync-modal-last-time" style="font-size:0.95rem;">-</div>
+          </div>
+          <div class="card kpi-card" style="padding:0.9rem;">
+            <div class="kpi-label">IndexedDB Catalog</div>
+            <div class="kpi-value" id="sync-modal-cached-count" style="font-size:1rem;">0 SKUs</div>
+          </div>
+        </div>
+
+        <div class="form-row" style="align-items:flex-end; margin-bottom:1rem;">
+          <div class="form-group" style="flex:1; margin-bottom:0;">
+            <label class="form-label">FastAPI Backend URL</label>
+            <input type="url" class="form-control" id="sync-api-url-input" placeholder="http://localhost:8000">
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-sync-now">Sync Now</button>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>SKU</th>
+                <th>Movement</th>
+                <th>Status / Conflict</th>
+                <th>Queued At</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="sync-queue-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary modal-close-btn">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST CONTAINER -->
   <div class="toast-container" id="toast-container"></div>
 
   <!-- SCRIPTS -->
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dexie@4.0.10/dist/dexie.min.js"></script>
   <script src="js/data.js"></script>
   <script src="js/auth.js"></script>
+  <script src="js/sync.js"></script>
   <script src="js/store.js"></script>
   <script src="js/notifications.js"></script>
   <script src="js/pos.js"></script>

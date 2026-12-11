@@ -324,16 +324,16 @@ class AnalyticsManager {
     this.categoryBreakdownContainer.innerHTML = `
       <div style="display:flex; height: 16px; border-radius: var(--radius-full); overflow: hidden; margin-bottom: 1rem; background: var(--bg-glass);">
         ${entries.map(([cat, val], idx) => {
-          const pct = ((val / totalCatRevenue) * 100).toFixed(1);
-          const color = palette[idx % palette.length];
-          return `<div style="width: ${pct}%; background: ${color};" title="${cat}: ${pct}%"></div>`;
-        }).join("")}
+      const pct = ((val / totalCatRevenue) * 100).toFixed(1);
+      const color = palette[idx % palette.length];
+      return `<div style="width: ${pct}%; background: ${color};" title="${cat}: ${pct}%"></div>`;
+    }).join("")}
       </div>
       <div class="donut-legend-list">
         ${entries.map(([cat, val], idx) => {
-          const pct = ((val / totalCatRevenue) * 100).toFixed(1);
-          const color = palette[idx % palette.length];
-          return `
+      const pct = ((val / totalCatRevenue) * 100).toFixed(1);
+      const color = palette[idx % palette.length];
+      return `
             <div class="legend-item">
               <div style="display:flex; align-items:center;">
                 <span class="legend-color-dot" style="background:${color};"></span>
@@ -342,7 +342,7 @@ class AnalyticsManager {
               <div style="font-weight:600;">${currency}${val.toFixed(2)} (${pct}%)</div>
             </div>
           `;
-        }).join("")}
+    }).join("")}
       </div>
     `;
   }
@@ -354,10 +354,15 @@ class AnalyticsManager {
 
     let filtered = transactions;
     if (this.historySearch) {
-      filtered = filtered.filter(t => 
+      filtered = filtered.filter(t =>
         t.invoiceNumber.toLowerCase().includes(this.historySearch) ||
         t.customerName.toLowerCase().includes(this.historySearch) ||
         t.paymentMethod.toLowerCase().includes(this.historySearch) ||
+        (t.createdBy && (
+          (t.createdBy.name || "").toLowerCase().includes(this.historySearch) ||
+          (t.createdBy.id || "").toLowerCase().includes(this.historySearch) ||
+          (t.createdBy.email || "").toLowerCase().includes(this.historySearch)
+        )) ||
         t.items.some(i => i.name.toLowerCase().includes(this.historySearch))
       );
     }
@@ -375,11 +380,14 @@ class AnalyticsManager {
 
     this.historyTableBody.innerHTML = filtered.map(t => {
       const isRefunded = t.status === "Refunded";
+      const actorBadge = t.createdBy && t.createdBy.id
+        ? `<div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">By ${t.createdBy.name || t.createdBy.role} (${t.createdBy.id})</div>`
+        : "";
       return `
         <tr style="${isRefunded ? "opacity: 0.6;" : ""}">
           <td><strong>${t.invoiceNumber}</strong></td>
           <td>${new Date(t.timestamp).toLocaleDateString()} ${new Date(t.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
-          <td>${t.customerName}</td>
+          <td>${t.customerName}${actorBadge}</td>
           <td>
             <span class="badge badge-secondary">${t.paymentMethod}</span>
           </td>
@@ -487,6 +495,6 @@ class AnalyticsManager {
   }
 }
 
-window.initAnalytics = function() {
+window.initAnalytics = function () {
   window.analyticsManager = new AnalyticsManager();
 };

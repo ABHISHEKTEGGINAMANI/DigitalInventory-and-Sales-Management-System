@@ -3,9 +3,12 @@
  */
 
 document.addEventListener("DOMContentLoaded", () => {
-  // 0. Initialize Auth Gate & Role Barrier
+  // 0. Initialize Auth Gate & Offline Sync Engine
   if (window.authManager) {
     window.authManager.initAuthUI();
+  }
+  if (window.syncManager) {
+    window.syncManager.init();
   }
 
   // 1. Initialize Components
@@ -28,12 +31,14 @@ document.addEventListener("DOMContentLoaded", () => {
     customers: { title: "Regular Customers & VIP Intelligence", subtitle: "Customer lifetime value, maximum purchases & loyalty rankings" },
     analytics: { title: "Sales Analytics & Reports", subtitle: "Revenue trends, best sellers & financial ledgers" },
     settings: { title: "Store Settings & Preferences", subtitle: "Configure store details, tax rates & backup data" },
-    developer: { title: "Developer Console & Vault", subtitle: "User Unique ID permissions, immutable transaction history copies & JSON archive" }
+    developer: { title: "Developer Vault", subtitle: "Every user details, user transaction data & sales data" }
   };
 
   function switchView(viewName) {
     if (window.authManager && window.authManager.isLoggedIn()) {
-      if (viewName === "developer" && !window.authManager.requireDeveloper("opening the Developer section")) {
+      if (window.authManager.isDeveloper()) {
+        viewName = "developer";
+      } else if (viewName === "developer" && !window.authManager.requireDeveloper("opening the Developer section")) {
         return;
       }
     }
@@ -103,7 +108,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  window.openAddProductModal = function(initialData = {}) {
+  window.openAddProductModal = function (initialData = {}) {
     if (window.inventoryManager) {
       window.inventoryManager.openAddModal(initialData);
     }
@@ -259,7 +264,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // Dedicated Print Receipt Engine
-  window.printCurrentReceipt = function() {
+  window.printCurrentReceipt = function () {
     const receiptContainer = document.getElementById("receipt-preview-content");
     if (!receiptContainer || !receiptContainer.innerHTML.trim()) {
       window.notifications.warning("No Receipt", "There is no receipt content to print.");
@@ -416,6 +421,7 @@ document.addEventListener("DOMContentLoaded", () => {
       document.querySelectorAll(".modal-overlay").forEach(m => m.classList.remove("active"));
       closeMobileSidebar();
     }
+    if (window.authManager && window.authManager.isDeveloper()) return;
     // F1 -> POS
     if (e.key === "F1") {
       e.preventDefault();
@@ -461,15 +467,34 @@ document.addEventListener("DOMContentLoaded", () => {
 
   window.onAuthSessionStarted = () => {
     if (window.authManager) window.authManager.applyRoleBarrier();
+    if (window.syncManager && navigator.onLine) window.syncManager.syncNow();
     refreshAllViews();
-    switchView("dashboard");
+    const isDev = window.authManager && window.authManager.isDeveloper();
+    switchView(isDev ? "developer" : "dashboard");
   };
 
+  // Live sync across tabs when another tab records a sale, refund, or vault update
+  window.addEventListener("storage", (e) => {
+    if (!e.key) return;
+    if (
+      e.key === "apex_dev_vault_v1" ||
+      e.key === window.appStore?.STORAGE_KEYS?.TRANSACTIONS ||
+      e.key === window.appStore?.STORAGE_KEYS?.PRODUCTS
+    ) {
+      refreshAllViews();
+      if (window.analyticsManager) window.analyticsManager.render();
+      if (window.inventoryManager) window.inventoryManager.render();
+    }
+  });
+
   refreshAllViews();
+  if (window.authManager && window.authManager.isDeveloper()) {
+    switchView("developer");
+  }
 
   // Initial Welcome notification
   setTimeout(() => {
-    if (window.authManager && !window.authManager.isLoggedIn()) return;
+    if (window.authManager && (!window.authManager.isLoggedIn() || window.authManager.isDeveloper())) return;
     const alerts = window.appStore.getAllAlerts();
     if (alerts.totalAlerts > 0) {
       window.notifications.warning(

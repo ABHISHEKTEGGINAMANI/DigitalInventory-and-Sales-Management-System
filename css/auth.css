@@ -11,10 +11,7 @@
   min-height: 100vh;
   min-height: 100dvh;
   padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
-  background:
-    radial-gradient(circle at 18% 15%, rgba(99, 102, 241, 0.16) 0%, transparent 45%),
-    radial-gradient(circle at 82% 85%, rgba(6, 182, 212, 0.14) 0%, transparent 45%),
-    var(--bg-primary);
+  background: var(--bg-primary);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -101,8 +98,8 @@
 
 .auth-tab-btn.active {
   background: var(--accent-primary);
-  color: #fff;
-  box-shadow: 0 2px 8px var(--accent-primary-glow);
+  color: var(--accent-primary-text);
+  box-shadow: var(--shadow-sm);
 }
 
 .auth-panel {
@@ -192,8 +189,8 @@
 }
 
 .dev-access-banner {
-  background: rgba(99, 102, 241, 0.1);
-  border: 1px solid rgba(99, 102, 241, 0.35);
+  background: var(--bg-glass);
+  border: 1px solid var(--border-hover);
   border-radius: var(--radius-md);
   padding: 0.9rem 1rem;
   margin-bottom: 1rem;
@@ -239,15 +236,15 @@
 }
 
 .session-role-badge.dev {
-  background: rgba(168, 85, 247, 0.18);
-  color: #c084fc;
-  border: 1px solid rgba(168, 85, 247, 0.45);
+  background: var(--accent-primary);
+  color: var(--accent-primary-text);
+  border: 1px solid var(--border-hover);
 }
 
 .session-role-badge.user {
-  background: var(--accent-info-bg);
-  color: var(--accent-info);
-  border: 1px solid rgba(59, 130, 246, 0.35);
+  background: var(--bg-glass);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
 }
 
 .session-name {
@@ -266,6 +263,10 @@
 }
 
 body[data-role="user"] .dev-only {
+  display: none !important;
+}
+
+body[data-role="developer"] .user-only {
   display: none !important;
 }
 
@@ -334,6 +335,7 @@ body[data-role="user"] .dev-only {
 }
 
 @media (max-width: 768px) {
+
   .auth-card .form-control,
   .auth-card .btn {
     min-height: 44px;
@@ -345,10 +347,12 @@ body[data-role="user"] .dev-only {
     padding: 1.25rem;
     border-radius: var(--radius-md);
   }
+
   .auth-brand-icon {
     width: 40px;
     height: 40px;
   }
+
   .auth-card-top {
     margin-bottom: 1rem;
   }
@@ -358,15 +362,19 @@ body[data-role="user"] .dev-only {
   .auth-gate {
     padding: 0.65rem;
   }
+
   .auth-card {
     padding: 1rem;
   }
+
   .auth-tabs {
     grid-template-columns: 1fr;
   }
+
   .auth-brand {
     gap: 0.65rem;
   }
+
   .auth-subtitle {
     font-size: 0.72rem;
   }
@@ -376,6 +384,7 @@ body[data-role="user"] .dev-only {
   .auth-card {
     padding: 1rem 1.25rem;
   }
+
   .auth-card-top,
   .auth-tabs,
   .auth-card .form-group {
