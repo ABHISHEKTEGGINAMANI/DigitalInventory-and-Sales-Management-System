@@ -43,6 +43,19 @@
   margin-bottom: 1.25rem;
 }
 
+.auth-card-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.auth-cloud-pill {
+  height: 34px;
+  padding: 0 0.65rem;
+  font-size: 0.72rem;
+}
+
 .auth-brand {
   display: flex;
   align-items: center;
@@ -271,6 +284,64 @@ body[data-role="developer"] .user-only {
 }
 
 /* Developer Console UI */
+.dev-vault-toolbar {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.dev-section-block {
+  margin-bottom: 1.75rem;
+}
+
+.dev-section-block:last-child {
+  margin-bottom: 0;
+}
+
+.dev-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-bottom: 0.75rem;
+}
+
+.dev-section-title {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.dev-inline-user-form {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.dev-inline-user-form .form-control {
+  height: 34px;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.78rem;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.dev-inline-input-name {
+  width: 150px;
+}
+
+.dev-inline-input-email {
+  width: 175px;
+}
+
+.dev-inline-input-pass {
+  width: 135px;
+}
+
 .dev-grid-2 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
@@ -340,6 +411,26 @@ body[data-role="developer"] .user-only {
   .auth-card .btn {
     min-height: 44px;
   }
+
+  .dev-vault-toolbar {
+    width: 100%;
+  }
+
+  .dev-vault-toolbar .btn {
+    flex: 1 1 140px;
+  }
+
+  .dev-inline-user-form {
+    width: 100%;
+  }
+
+  .dev-inline-user-form .form-control,
+  .dev-inline-user-form .btn {
+    flex: 1 1 100%;
+    width: 100%;
+    min-height: 40px;
+    font-size: 0.875rem;
+  }
 }
 
 @media (max-width: 640px) {
@@ -355,6 +446,21 @@ body[data-role="developer"] .user-only {
 
   .auth-card-top {
     margin-bottom: 1rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .auth-card-top {
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  .auth-brand {
+    flex: 1 1 200px;
+  }
+
+  .auth-card-top-actions {
+    margin-left: auto;
   }
 }
 

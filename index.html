@@ -42,26 +42,27 @@
             <div class="auth-subtitle">Sign in with a Developer-permitted Unique ID or Developer Access</div>
           </div>
         </div>
-        <div style="display:flex;align-items:center;gap:0.45rem;flex-shrink:0;">
-          <button type="button" class="sync-status-pill" id="auth-cloud-pill" style="height:32px;padding:0 0.6rem;font-size:0.72rem;"
+        <div class="auth-card-top-actions">
+          <button type="button" class="sync-status-pill auth-cloud-pill" id="auth-cloud-pill"
             title="Cross-Device Cloud Sync Status & Settings">
             <span class="sync-status-dot" id="auth-cloud-dot"></span>
             <span id="auth-cloud-text">Cloud Sync</span>
           </button>
           <button type="button" class="btn-icon auth-theme-btn" id="btn-auth-theme-toggle" title="Toggle Dark/Light Mode"
-          aria-label="Toggle Theme">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="5" />
-            <line x1="12" y1="1" x2="12" y2="3" />
-            <line x1="12" y1="21" x2="12" y2="23" />
-            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-            <line x1="1" y1="12" x2="3" y2="12" />
-            <line x1="21" y1="12" x2="23" y2="12" />
-            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-          </svg>
-        </button>
+            aria-label="Toggle Theme">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="5" />
+              <line x1="12" y1="1" x2="12" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="23" />
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+              <line x1="1" y1="12" x2="3" y2="12" />
+              <line x1="21" y1="12" x2="23" y2="12" />
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div class="auth-tabs">
@@ -1289,7 +1290,7 @@
                   Active ID: <strong id="dev-active-id-display">-</strong> • <span id="dev-vault-summary">0 Users • 0 Transactions • ₹0.00 Sales</span>
                 </div>
               </div>
-              <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+              <div class="dev-vault-toolbar">
                 <div class="search-box ledger-search-box" style="margin:0;">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                     <circle cx="11" cy="11" r="8"></circle>
@@ -1309,15 +1310,15 @@
             <div class="auth-warning-box" id="dev-pending-alert"></div>
 
             <!-- 1. Every User Details -->
-            <div style="margin-bottom:1.75rem;">
-              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
-                <div style="font-family:var(--font-display); font-size:0.95rem; font-weight:700;">
+            <div class="dev-section-block">
+              <div class="dev-section-header">
+                <div class="dev-section-title">
                   Every User Details &amp; Access
                 </div>
-                <form id="form-dev-create-user" style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
-                  <input type="text" class="form-control" id="dev-new-user-name" placeholder="Full Name *" style="width:140px; height:32px; font-size:0.78rem;" required>
-                  <input type="email" class="form-control" id="dev-new-user-email" placeholder="User Email" style="width:165px; height:32px; font-size:0.78rem;">
-                  <input type="password" class="form-control" id="dev-new-user-passcode" placeholder="Password (opt)" style="width:125px; height:32px; font-size:0.78rem;">
+                <form id="form-dev-create-user" class="dev-inline-user-form">
+                  <input type="text" class="form-control dev-inline-input-name" id="dev-new-user-name" placeholder="Full Name *" required>
+                  <input type="email" class="form-control dev-inline-input-email" id="dev-new-user-email" placeholder="User Email">
+                  <input type="password" class="form-control dev-inline-input-pass" id="dev-new-user-passcode" placeholder="Password (opt)">
                   <button type="submit" class="btn btn-primary btn-sm">+ Add &amp; Permit User</button>
                 </form>
               </div>
@@ -1338,8 +1339,8 @@
             </div>
 
             <!-- 2. User Transaction Data -->
-            <div style="margin-bottom:1.75rem;">
-              <div style="font-family:var(--font-display); font-size:0.95rem; font-weight:700; margin-bottom:0.65rem;">
+            <div class="dev-section-block">
+              <div class="dev-section-title" style="margin-bottom:0.65rem;">
                 User Transaction Data
               </div>
               <div class="table-responsive">
@@ -1360,8 +1361,8 @@
             </div>
 
             <!-- 3. Sales Data -->
-            <div>
-              <div style="font-family:var(--font-display); font-size:0.95rem; font-weight:700; margin-bottom:0.65rem;">
+            <div class="dev-section-block">
+              <div class="dev-section-title" style="margin-bottom:0.65rem;">
                 Sales Data
               </div>
               <div class="table-responsive">
@@ -1382,8 +1383,8 @@
             </div>
 
             <!-- 4. Saved Developer Activities & Audit Log -->
-            <div style="margin-top:1.75rem;">
-              <div style="font-family:var(--font-display); font-size:0.95rem; font-weight:700; margin-bottom:0.65rem;">
+            <div class="dev-section-block">
+              <div class="dev-section-title" style="margin-bottom:0.65rem;">
                 Saved Developer Activities &amp; Audit Log
               </div>
               <div class="table-responsive">

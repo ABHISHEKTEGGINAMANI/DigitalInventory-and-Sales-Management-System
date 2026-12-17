@@ -323,12 +323,16 @@ button, a, input, select, textarea {
 .content-area {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 1.75rem 2rem 3rem;
   scroll-behavior: smooth;
 }
 
 .view-section {
   display: none;
+  width: 100%;
+  max-width: 1480px;
+  margin: 0 auto;
   animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
@@ -376,21 +380,33 @@ button, a, input, select, textarea {
   }
 }
 
+@media (max-width: 960px) {
+  .header-right {
+    gap: 0.55rem;
+  }
+  .header-right .btn-sm {
+    padding: 0.42rem 0.7rem;
+    font-size: 0.78rem;
+  }
+}
+
 @media (max-width: 768px) {
   .app-header {
     height: auto;
     min-height: 60px;
     padding: 0.65rem 1rem;
-    gap: 0.65rem;
+    gap: 0.55rem;
+    flex-wrap: wrap;
   }
   .header-left {
-    gap: 0.65rem;
+    gap: 0.55rem;
   }
   .header-title-box p {
     display: none;
   }
   .header-right {
-    gap: 0.5rem;
+    gap: 0.45rem;
+    max-width: 100%;
   }
   .content-area {
     padding: 1rem 0.85rem calc(2rem + env(safe-area-inset-bottom));
@@ -400,6 +416,20 @@ button, a, input, select, textarea {
 @media (max-width: 600px) {
   #btn-header-add-product span {
     display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .app-header {
+    padding: 0.55rem 0.75rem;
+  }
+  .header-right {
+    gap: 0.35rem;
+  }
+  #sync-status-pill {
+    padding: 0.28rem 0.55rem;
+    font-size: 0.72rem;
+    gap: 0.35rem;
   }
 }
 

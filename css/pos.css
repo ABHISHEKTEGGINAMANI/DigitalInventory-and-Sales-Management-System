@@ -4,8 +4,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
   gap: 1.5rem;
-  height: calc(100vh - var(--header-height) - 3.5rem);
-  height: calc(100dvh - var(--header-height) - 3.5rem);
+  height: calc(100vh - var(--header-height) - 4.75rem);
+  height: calc(100dvh - var(--header-height) - 4.75rem);
+  min-height: 480px;
 }
 
 /* POS Left - Product Selection */
@@ -200,6 +201,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   overflow: hidden;
+  min-width: 0;
 }
 
 .cart-header {
@@ -441,6 +443,7 @@
   .pos-container {
     grid-template-columns: 1fr;
     height: auto;
+    min-height: 0;
   }
   .pos-catalog-panel {
     min-height: 280px;
