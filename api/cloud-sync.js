@@ -82,6 +82,11 @@ function mergeWorkspaces(current = {}, incoming = {}) {
   ].map((s) => String(s).toUpperCase()));
 
   const userMap = new Map();
+  const userUpdatedMs = (u) => {
+    const raw = u.statusUpdatedAt || u.permittedAt || u.createdAt || "";
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : 0;
+  };
   for (const u of [...(current.users || []), ...(incoming.users || [])]) {
     if (!u || !u.uniqueId) continue;
     const uid = String(u.uniqueId).toUpperCase();
@@ -91,8 +96,17 @@ function mergeWorkspaces(current = {}, incoming = {}) {
       userMap.set(uid, u);
       continue;
     }
-    const rank = { pending: 0, permitted: 1, revoked: 2 };
-    const keepStatus = (rank[u.status] ?? 0) >= (rank[prev.status] ?? 0) ? u.status : prev.status;
+    const prevTs = userUpdatedMs(prev);
+    const incTs = userUpdatedMs(u);
+    let keepStatus = prev.status;
+    let keepUpdatedAt = prev.statusUpdatedAt || prev.permittedAt || prev.createdAt || null;
+    if (incTs > prevTs) {
+      keepStatus = u.status;
+      keepUpdatedAt = u.statusUpdatedAt || u.permittedAt || u.createdAt || keepUpdatedAt;
+    } else if (incTs === prevTs) {
+      const rank = { pending: 0, permitted: 1, revoked: 1 };
+      keepStatus = (rank[u.status] ?? 0) >= (rank[prev.status] ?? 0) ? u.status : prev.status;
+    }
     const newerLogin =
       u.lastLoginAt && (!prev.lastLoginAt || u.lastLoginAt > prev.lastLoginAt)
         ? u.lastLoginAt
@@ -101,6 +115,7 @@ function mergeWorkspaces(current = {}, incoming = {}) {
       ...prev,
       ...u,
       status: keepStatus,
+      statusUpdatedAt: keepUpdatedAt,
       email: u.email || prev.email || "",
       passwordHash: u.passwordHash || prev.passwordHash || "",
       permittedAt: u.permittedAt || prev.permittedAt || null,

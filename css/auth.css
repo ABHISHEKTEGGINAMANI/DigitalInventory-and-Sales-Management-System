@@ -342,6 +342,91 @@ body[data-role="developer"] .user-only {
   width: 135px;
 }
 
+.dev-user-add-group {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.dev-users-controls-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-bottom: 0.75rem;
+}
+
+.dev-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.dev-filter-pill {
+  padding: 0.32rem 0.7rem;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-glass);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.dev-filter-pill:hover {
+  color: var(--text-primary);
+  border-color: var(--border-hover);
+}
+
+.dev-filter-pill.active {
+  background: var(--accent-primary);
+  color: var(--accent-primary-text);
+  border-color: var(--accent-primary);
+}
+
+.dev-bulk-actions-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.35rem 0.65rem;
+  background: var(--bg-glass);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.dev-user-checkbox {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.bulk-users-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.bulk-user-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.1fr) minmax(140px, 1.2fr) minmax(100px, 0.9fr) minmax(110px, 1fr) auto;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.bulk-user-row .form-control {
+  height: 36px;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.8rem;
+}
+
 .dev-grid-2 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
@@ -425,11 +510,24 @@ body[data-role="developer"] .user-only {
   }
 
   .dev-inline-user-form .form-control,
-  .dev-inline-user-form .btn {
+  .dev-inline-user-form .btn,
+  #btn-dev-open-bulk-users {
     flex: 1 1 100%;
     width: 100%;
     min-height: 40px;
     font-size: 0.875rem;
+  }
+
+  .dev-user-add-group {
+    width: 100%;
+  }
+
+  .bulk-user-row {
+    grid-template-columns: 1fr;
+    padding: 0.6rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-glass);
   }
 }
 

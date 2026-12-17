@@ -1315,17 +1315,37 @@
                 <div class="dev-section-title">
                   Every User Details &amp; Access
                 </div>
-                <form id="form-dev-create-user" class="dev-inline-user-form">
-                  <input type="text" class="form-control dev-inline-input-name" id="dev-new-user-name" placeholder="Full Name *" required>
-                  <input type="email" class="form-control dev-inline-input-email" id="dev-new-user-email" placeholder="User Email">
-                  <input type="password" class="form-control dev-inline-input-pass" id="dev-new-user-passcode" placeholder="Password (opt)">
-                  <button type="submit" class="btn btn-primary btn-sm">+ Add &amp; Permit User</button>
-                </form>
+                <div class="dev-user-add-group">
+                  <form id="form-dev-create-user" class="dev-inline-user-form">
+                    <input type="text" class="form-control dev-inline-input-name" id="dev-new-user-name" placeholder="Full Name *" required>
+                    <input type="email" class="form-control dev-inline-input-email" id="dev-new-user-email" placeholder="User Email">
+                    <input type="password" class="form-control dev-inline-input-pass" id="dev-new-user-passcode" placeholder="Password (opt)">
+                    <button type="submit" class="btn btn-primary btn-sm">+ Add &amp; Permit User</button>
+                  </form>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-dev-open-bulk-users">+ Multi-User Access</button>
+                </div>
+              </div>
+              <div class="dev-users-controls-row">
+                <div class="dev-filter-pills" id="dev-users-filter-bar">
+                  <button type="button" class="dev-filter-pill active" data-user-filter="all">All</button>
+                  <button type="button" class="dev-filter-pill" data-user-filter="pending">Pending</button>
+                  <button type="button" class="dev-filter-pill" data-user-filter="permitted">Permitted</button>
+                  <button type="button" class="dev-filter-pill" data-user-filter="revoked">Revoked</button>
+                </div>
+                <div class="dev-bulk-actions-bar" id="dev-users-bulk-bar" style="display:none;">
+                  <span id="dev-selected-count" style="font-size:0.78rem;color:var(--text-secondary);font-weight:600;">0 selected</span>
+                  <button type="button" class="btn btn-success btn-sm" id="btn-dev-permit-selected">Permit Selected</button>
+                  <button type="button" class="btn btn-warning btn-sm" id="btn-dev-revoke-selected">Revoke Selected</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-dev-clear-selection">Clear</button>
+                </div>
               </div>
               <div class="table-responsive">
                 <table class="data-table">
                   <thead>
                     <tr>
+                      <th style="width:36px;">
+                        <input type="checkbox" class="dev-user-checkbox" id="dev-users-select-all" aria-label="Select all visible users">
+                      </th>
                       <th>Unique ID</th>
                       <th>User Details</th>
                       <th>Status &amp; Last Login</th>
@@ -1803,6 +1823,44 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary modal-close-btn">Close</button>
       </div>
+    </div>
+  </div>
+
+  <!-- BULK MULTI-USER ACCESS MODAL -->
+  <div class="modal-overlay" id="modal-bulk-users">
+    <div class="modal-dialog" style="max-width:740px;">
+      <div class="modal-header">
+        <h3>Grant Access to Multiple Users</h3>
+        <button type="button" class="btn-icon modal-close-btn">✕</button>
+      </div>
+      <form id="form-dev-bulk-users">
+        <div class="modal-body">
+          <div class="auth-info-box" style="margin-bottom:1rem;">
+            Add multiple users at once. Each user gets a unique <strong>USR-XXXXXX</strong> ID with full operational access (excluding the Developer Vault).
+          </div>
+          <div class="auth-error" id="bulk-users-error"></div>
+          <div class="auth-success-box" id="bulk-users-result"></div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.55rem;">
+            <label class="form-label" style="margin:0;">Users to Permit</label>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-bulk-add-row">+ Add Row</button>
+          </div>
+          <div id="bulk-users-rows" class="bulk-users-rows"></div>
+
+          <div class="form-group" style="margin-top:1rem;margin-bottom:0;">
+            <label class="form-label">Or Paste Multiple Users (1 per line: <code>Full Name, Email, Password, Role/Notes</code>)</label>
+            <textarea class="form-control" id="bulk-users-paste" rows="3"
+              placeholder="Asha Patil, asha@example.com, pass1234, Morning Cashier&#10;Rohan Nair, rohan@example.com, , Counter 2"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap;gap:0.5rem;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-bulk-copy-result" style="display:none;">Copy Issued Credentials</button>
+          <div style="display:flex;gap:0.5rem;margin-left:auto;">
+            <button type="button" class="btn btn-secondary modal-close-btn">Close</button>
+            <button type="submit" class="btn btn-primary" id="btn-bulk-submit-users">Grant Access to All Users</button>
+          </div>
+        </div>
+      </form>
     </div>
   </div>
 

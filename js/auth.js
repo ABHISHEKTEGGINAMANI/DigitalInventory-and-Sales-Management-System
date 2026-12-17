@@ -14,6 +14,8 @@ class AuthManager {
       publicKey: "zYLWoKFTyuJwJ-jA5"
     };
     this.MAX_JSON_SNAPSHOTS = 10;
+    this.selectedUserIds = new Set();
+    this.userStatusFilter = "all";
     this.vaultChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("apex_vault_sync") : null;
     this.ensureVault();
   }
@@ -159,6 +161,11 @@ class AuthManager {
     const deletedSet = new Set((local.developer.deletedUserIds || []).map(id => String(id).toUpperCase()));
     const extUsers = Array.isArray(extVault.users) ? extVault.users : [];
     const localUserMap = new Map(local.users.map(u => [(u.uniqueId || "").toUpperCase(), u]));
+    const userUpdatedMs = (u) => {
+      const raw = (u && (u.statusUpdatedAt || u.permittedAt || u.createdAt)) || "";
+      const ms = Date.parse(raw);
+      return Number.isFinite(ms) ? ms : 0;
+    };
     for (const eu of extUsers) {
       const uid = (eu.uniqueId || "").toUpperCase();
       if (!uid || deletedSet.has(uid)) continue;
@@ -168,14 +175,18 @@ class AuthManager {
         localUserMap.set(uid, eu);
         changed = true;
       } else {
+        const localTs = userUpdatedMs(existing);
+        const extTs = userUpdatedMs(eu);
         const existingRank = existing.status === "pending" ? 0 : 1;
         const extRank = eu.status === "pending" ? 0 : 1;
-        if (extRank > existingRank || (eu.lastLoginAt && (!existing.lastLoginAt || eu.lastLoginAt > existing.lastLoginAt))) {
+        const extStatusWins = extTs > localTs || (extTs === localTs && extRank > existingRank);
+        if (extStatusWins || (eu.lastLoginAt && (!existing.lastLoginAt || eu.lastLoginAt > existing.lastLoginAt))) {
           Object.assign(existing, {
             ...existing,
-            status: extRank >= existingRank ? eu.status : existing.status,
+            status: extStatusWins ? eu.status : existing.status,
+            statusUpdatedAt: extStatusWins ? (eu.statusUpdatedAt || eu.permittedAt || eu.createdAt || existing.statusUpdatedAt) : existing.statusUpdatedAt,
             permittedAt: eu.permittedAt || existing.permittedAt,
-            lastLoginAt: eu.lastLoginAt || existing.lastLoginAt,
+            lastLoginAt: (eu.lastLoginAt && (!existing.lastLoginAt || eu.lastLoginAt > existing.lastLoginAt)) ? eu.lastLoginAt : existing.lastLoginAt,
             email: existing.email || eu.email || "",
             passwordHash: existing.passwordHash || eu.passwordHash || ""
           });
@@ -647,6 +658,9 @@ class AuthManager {
     const cleanEmail = (email || "").trim().toLowerCase();
     if (!cleanName) return { ok: false, error: "Please enter your full name." };
     if (!cleanEmail) return { ok: false, error: "Please enter your Email ID." };
+    if (window.syncManager && typeof window.syncManager.pullCloudBeforeAuth === "function" && navigator.onLine) {
+      await window.syncManager.pullCloudBeforeAuth();
+    }
     const vault = this.getVault();
     const existing = vault.users.find(u => (u.email || "").toLowerCase() === cleanEmail);
     if (existing) {
@@ -654,18 +668,20 @@ class AuthManager {
       if (existing.status === "permitted") return { ok: false, error: "This Email ID already has a permitted account. Use Forgot Password / Unique ID if needed." };
       return { ok: false, error: "Access for this Email ID has been revoked by the Developer." };
     }
+    const now = new Date().toISOString();
     const uniqueId = this.generateUniqueUserId();
     const passwordHash = password && password.trim() ? await this.hashSecret(password.trim()) : "";
     const record = {
-      id: "u-" + Date.now(),
+      id: "u-" + Date.now() + "-" + this.randomToken(4),
       uniqueId,
       name: cleanName,
       email: cleanEmail,
       passwordHash,
       status: "pending",
       notes: notes.trim(),
-      createdAt: new Date().toISOString(),
+      createdAt: now,
       permittedAt: null,
+      statusUpdatedAt: now,
       lastLoginAt: null
     };
     if (!Array.isArray(vault.developer.deletedUserIds)) vault.developer.deletedUserIds = [];
@@ -673,11 +689,25 @@ class AuthManager {
     vault.users.unshift(record);
     this.logDeveloperActivity("USER_REQUEST", `User ${record.name} (${record.email}) requested access (${record.uniqueId}).`, { uniqueId: record.uniqueId, email: record.email }, vault);
     this.saveVault(vault);
-    if (window.syncManager && typeof window.syncManager.pushUserToServer === "function") {
-      window.syncManager.pushUserToServer(record);
+    if (window.syncManager) {
+      if (typeof window.syncManager.pushUserToServer === "function") {
+        window.syncManager.pushUserToServer(record);
+      }
+      if (typeof window.syncManager.scheduleCloudPush === "function") {
+        window.syncManager.scheduleCloudPush(50);
+      }
     }
     if (this.isDeveloper()) this.renderDeveloperConsole();
     return { ok: true, user: record };
+  }
+
+  generateUniqueUserIdFromSet(usedIds) {
+    let id = "";
+    do {
+      id = `USR-${this.randomToken(6)}`;
+    } while (usedIds.has(id));
+    usedIds.add(id);
+    return id;
   }
 
   async createAndPermitUser({ uniqueId = "", name, email = "", password = "", notes = "" }) {
@@ -696,17 +726,19 @@ class AuthManager {
       if (window.notifications) window.notifications.warning("Duplicate Email", `A user with Email ID "${cleanEmail}" already exists.`);
       return null;
     }
+    const now = new Date().toISOString();
     const passwordHash = password && password.trim() ? await this.hashSecret(password.trim()) : "";
     const record = {
-      id: "u-" + Date.now(),
+      id: "u-" + Date.now() + "-" + this.randomToken(4),
       uniqueId: finalId,
       name: cleanName,
       email: cleanEmail,
       passwordHash,
       status: "permitted",
       notes: (notes || "").trim(),
-      createdAt: new Date().toISOString(),
-      permittedAt: new Date().toISOString(),
+      createdAt: now,
+      permittedAt: now,
+      statusUpdatedAt: now,
       lastLoginAt: null
     };
     if (!Array.isArray(vault.developer.deletedUserIds)) vault.developer.deletedUserIds = [];
@@ -721,13 +753,80 @@ class AuthManager {
     return record;
   }
 
+  async createAndPermitMultipleUsers(entries = []) {
+    if (!this.requireDeveloper("granting access to multiple users")) return { ok: false, error: "Developer access required." };
+    if (!Array.isArray(entries) || entries.length === 0) {
+      return { ok: false, error: "Enter at least one user with a Full Name." };
+    }
+    const vault = this.getVault();
+    if (!Array.isArray(vault.developer.deletedUserIds)) vault.developer.deletedUserIds = [];
+    const usedIds = new Set(vault.users.map(u => String(u.uniqueId || "").toUpperCase()));
+    const usedEmails = new Set(vault.users.map(u => String(u.email || "").trim().toLowerCase()).filter(Boolean));
+    const created = [];
+    const skipped = [];
+
+    for (const raw of entries) {
+      const cleanName = String(raw?.name || "").trim();
+      const cleanEmail = String(raw?.email || "").trim().toLowerCase();
+      const cleanPass = String(raw?.password || "").trim();
+      const cleanNotes = String(raw?.notes || "").trim();
+      if (!cleanName) continue;
+      if (cleanEmail && usedEmails.has(cleanEmail)) {
+        skipped.push(`${cleanName} (${cleanEmail} already exists)`);
+        continue;
+      }
+      const now = new Date().toISOString();
+      const uniqueId = this.generateUniqueUserIdFromSet(usedIds);
+      if (cleanEmail) usedEmails.add(cleanEmail);
+      const passwordHash = cleanPass ? await this.hashSecret(cleanPass) : "";
+      const record = {
+        id: "u-" + Date.now() + "-" + this.randomToken(4),
+        uniqueId,
+        name: cleanName,
+        email: cleanEmail,
+        passwordHash,
+        status: "permitted",
+        notes: cleanNotes,
+        createdAt: now,
+        permittedAt: now,
+        statusUpdatedAt: now,
+        lastLoginAt: null
+      };
+      vault.developer.deletedUserIds = vault.developer.deletedUserIds.filter(id => id !== record.uniqueId);
+      vault.users.unshift(record);
+      created.push({ ...record, plainPassword: cleanPass });
+    }
+
+    if (created.length === 0) {
+      return {
+        ok: false,
+        error: skipped.length > 0 ? `No new users added. Skipped: ${skipped.join("; ")}` : "Please enter at least one valid user name."
+      };
+    }
+
+    this.logDeveloperActivity(
+      "BULK_PERMIT_USERS",
+      `Granted access to ${created.length} user(s): ${created.map(u => `${u.name} (${u.uniqueId})`).join(", ")}.`,
+      { count: created.length, uniqueIds: created.map(u => u.uniqueId) },
+      vault
+    );
+    this.saveVault(vault);
+    if (window.syncManager && typeof window.syncManager.pushUserToServer === "function") {
+      created.forEach(rec => window.syncManager.pushUserToServer(rec));
+    }
+    this.renderDeveloperConsole();
+    return { ok: true, created, skipped };
+  }
+
   setUserStatus(uniqueId, status) {
     if (!this.requireDeveloper("updating user permissions")) return false;
     const vault = this.getVault();
     const user = vault.users.find(u => u.uniqueId === uniqueId);
     if (!user) return false;
+    const now = new Date().toISOString();
     user.status = status;
-    if (status === "permitted") user.permittedAt = new Date().toISOString();
+    user.statusUpdatedAt = now;
+    if (status === "permitted") user.permittedAt = now;
     this.logDeveloperActivity(
       status === "permitted" ? "PERMIT_USER" : "REVOKE_USER",
       `${status === "permitted" ? "Permitted" : "Revoked"} user ${user.name} (${user.uniqueId}).`,
@@ -740,6 +839,52 @@ class AuthManager {
     }
     this.renderDeveloperConsole();
     return true;
+  }
+
+  bulkSetUserStatus(uniqueIds = [], status = "permitted") {
+    if (!this.requireDeveloper("updating multiple user permissions")) return 0;
+    const idSet = new Set((uniqueIds || []).map(id => String(id || "").toUpperCase()).filter(Boolean));
+    if (idSet.size === 0) return 0;
+    const vault = this.getVault();
+    const now = new Date().toISOString();
+    const updatedUsers = [];
+    for (const user of vault.users) {
+      if (!idSet.has(String(user.uniqueId || "").toUpperCase())) continue;
+      if (user.status === status) continue;
+      user.status = status;
+      user.statusUpdatedAt = now;
+      if (status === "permitted") user.permittedAt = now;
+      updatedUsers.push(user);
+    }
+    if (updatedUsers.length === 0) return 0;
+    this.logDeveloperActivity(
+      status === "permitted" ? "PERMIT_MULTIPLE_USERS" : "REVOKE_MULTIPLE_USERS",
+      `${status === "permitted" ? "Permitted" : "Revoked"} ${updatedUsers.length} user(s): ${updatedUsers.map(u => `${u.name} (${u.uniqueId})`).join(", ")}.`,
+      { count: updatedUsers.length, status, uniqueIds: updatedUsers.map(u => u.uniqueId) },
+      vault
+    );
+    this.saveVault(vault);
+    if (window.syncManager && typeof window.syncManager.pushUserToServer === "function") {
+      updatedUsers.forEach(u => window.syncManager.pushUserToServer(u));
+    }
+    this.selectedUserIds.clear();
+    this.renderDeveloperConsole();
+    return updatedUsers.length;
+  }
+
+  permitAllPendingUsers() {
+    if (!this.requireDeveloper("permitting all pending users")) return 0;
+    const vault = this.getVault();
+    const pendingIds = vault.users.filter(u => u.status === "pending").map(u => u.uniqueId);
+    const count = this.bulkSetUserStatus(pendingIds, "permitted");
+    if (window.notifications) {
+      if (count > 0) {
+        window.notifications.success("Pending Users Permitted", `Granted access to ${count} pending user(s).`);
+      } else {
+        window.notifications.info("No Pending Requests", "All user requests are already processed.");
+      }
+    }
+    return count;
   }
 
   deleteUser(uniqueId) {
@@ -1316,7 +1461,7 @@ class AuthManager {
       if (window.notifications) window.notifications.info("Signed Out", "Session closed.");
     });
 
-    // Developer Vault Toolbar Actions & Inline User Permit
+    // Developer Vault Toolbar Actions & Inline / Multi-User Permit
     const formQuickUser = document.getElementById("form-dev-create-user");
     formQuickUser?.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1329,6 +1474,149 @@ class AuthManager {
         formQuickUser.reset();
         if (window.notifications) window.notifications.success("User Permitted", `Issued Unique ID ${user.uniqueId} for ${user.name}.`);
       }
+    });
+
+    // Multi-User Bulk Access Modal
+    const bulkModal = document.getElementById("modal-bulk-users");
+    const bulkRowsBox = document.getElementById("bulk-users-rows");
+    const bulkForm = document.getElementById("form-dev-bulk-users");
+    const bulkErr = document.getElementById("bulk-users-error");
+    const bulkResult = document.getElementById("bulk-users-result");
+    const btnBulkCopy = document.getElementById("btn-bulk-copy-result");
+    const addBulkRow = () => {
+      if (!bulkRowsBox) return;
+      const row = document.createElement("div");
+      row.className = "bulk-user-row";
+      row.innerHTML = `
+        <input type="text" class="form-control bulk-row-name" placeholder="Full Name *">
+        <input type="email" class="form-control bulk-row-email" placeholder="User Email">
+        <input type="password" class="form-control bulk-row-pass" placeholder="Password (opt)">
+        <input type="text" class="form-control bulk-row-notes" placeholder="Role / Notes">
+        <button type="button" class="btn btn-outline-danger btn-sm" title="Remove row">✕</button>
+      `;
+      row.querySelector("button")?.addEventListener("click", () => {
+        if (bulkRowsBox.children.length > 1) row.remove();
+        else row.querySelectorAll("input").forEach(inp => { inp.value = ""; });
+      });
+      bulkRowsBox.appendChild(row);
+    };
+    const resetBulkModal = () => {
+      if (bulkRowsBox) {
+        bulkRowsBox.innerHTML = "";
+        addBulkRow();
+        addBulkRow();
+        addBulkRow();
+      }
+      const pasteInp = document.getElementById("bulk-users-paste");
+      if (pasteInp) pasteInp.value = "";
+      if (bulkErr) bulkErr.classList.remove("visible");
+      if (bulkResult) bulkResult.classList.remove("visible");
+      if (btnBulkCopy) btnBulkCopy.style.display = "none";
+    };
+    document.getElementById("btn-dev-open-bulk-users")?.addEventListener("click", () => {
+      if (!this.requireDeveloper("granting access to multiple users")) return;
+      resetBulkModal();
+      bulkModal?.classList.add("active");
+    });
+    document.getElementById("btn-bulk-add-row")?.addEventListener("click", addBulkRow);
+    bulkForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (bulkErr) bulkErr.classList.remove("visible");
+      if (bulkResult) bulkResult.classList.remove("visible");
+      if (btnBulkCopy) btnBulkCopy.style.display = "none";
+
+      const entries = [];
+      bulkRowsBox?.querySelectorAll(".bulk-user-row").forEach(row => {
+        const name = row.querySelector(".bulk-row-name")?.value?.trim() || "";
+        if (!name) return;
+        entries.push({
+          name,
+          email: row.querySelector(".bulk-row-email")?.value?.trim() || "",
+          password: row.querySelector(".bulk-row-pass")?.value || "",
+          notes: row.querySelector(".bulk-row-notes")?.value?.trim() || ""
+        });
+      });
+      const pasteRaw = document.getElementById("bulk-users-paste")?.value || "";
+      pasteRaw.split(/\r?\n/).forEach(line => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        const parts = trimmed.split(",").map(s => s.trim());
+        if (!parts[0]) return;
+        entries.push({
+          name: parts[0],
+          email: parts[1] || "",
+          password: parts[2] || "",
+          notes: parts.slice(3).join(", ")
+        });
+      });
+
+      const res = await this.createAndPermitMultipleUsers(entries);
+      if (!res.ok) {
+        if (bulkErr) {
+          bulkErr.textContent = res.error;
+          bulkErr.classList.add("visible");
+        }
+        return;
+      }
+
+      const summaryLines = res.created.map(u => `${u.name} | ID: ${u.uniqueId}${u.email ? ` | Email: ${u.email}` : ""}${u.plainPassword ? ` | Pass: ${u.plainPassword}` : ""}`);
+      if (bulkResult) {
+        const listHtml = res.created.map(u => `<div><strong>${this.escapeHtml(u.name)}</strong> — <span class="code-id-pill">${this.escapeHtml(u.uniqueId)}</span>${u.email ? ` (${this.escapeHtml(u.email)})` : ""}</div>`).join("");
+        const skippedHtml = res.skipped.length > 0 ? `<div style="margin-top:0.45rem;font-size:0.75rem;color:var(--accent-warning);">Skipped: ${this.escapeHtml(res.skipped.join("; "))}</div>` : "";
+        bulkResult.innerHTML = `<strong>Permitted ${res.created.length} user(s):</strong><div style="display:flex;flex-direction:column;gap:0.35rem;margin-top:0.45rem;">${listHtml}</div>${skippedHtml}`;
+        bulkResult.classList.add("visible");
+      }
+      if (btnBulkCopy) {
+        btnBulkCopy.style.display = "inline-flex";
+        btnBulkCopy.onclick = () => this.copyText(summaryLines.join("\n"), `Copied credentials for ${res.created.length} user(s).`);
+      }
+      if (bulkRowsBox) {
+        bulkRowsBox.innerHTML = "";
+        addBulkRow();
+        addBulkRow();
+      }
+      const pasteInp = document.getElementById("bulk-users-paste");
+      if (pasteInp) pasteInp.value = "";
+      if (window.notifications) {
+        window.notifications.success("Multi-User Access Granted", `Permitted ${res.created.length} new user(s) in Developer Vault.`);
+      }
+    });
+
+    // User Status Filter Pills & Bulk Selection Actions
+    document.querySelectorAll("#dev-users-filter-bar .dev-filter-pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        this.userStatusFilter = btn.dataset.userFilter || "all";
+        document.querySelectorAll("#dev-users-filter-bar .dev-filter-pill").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        this.renderDeveloperConsole();
+      });
+    });
+    document.getElementById("dev-users-select-all")?.addEventListener("change", (e) => {
+      const checked = !!e.target.checked;
+      document.querySelectorAll("#dev-users-table-body .dev-user-row-check").forEach(cb => {
+        cb.checked = checked;
+        const uid = cb.dataset.uid;
+        if (!uid) return;
+        if (checked) this.selectedUserIds.add(uid);
+        else this.selectedUserIds.delete(uid);
+      });
+      this.updateBulkSelectionUI();
+    });
+    document.getElementById("btn-dev-permit-selected")?.addEventListener("click", () => {
+      const count = this.bulkSetUserStatus(Array.from(this.selectedUserIds), "permitted");
+      if (window.notifications) {
+        window.notifications.success("Users Permitted", count > 0 ? `Granted access to ${count} selected user(s).` : "Selected users already have permitted access.");
+      }
+    });
+    document.getElementById("btn-dev-revoke-selected")?.addEventListener("click", () => {
+      const count = this.bulkSetUserStatus(Array.from(this.selectedUserIds), "revoked");
+      if (window.notifications) {
+        window.notifications.warning("Users Revoked", count > 0 ? `Revoked access for ${count} selected user(s).` : "Selected users are already revoked.");
+      }
+    });
+    document.getElementById("btn-dev-clear-selection")?.addEventListener("click", () => {
+      this.selectedUserIds.clear();
+      this.renderDeveloperConsole();
     });
 
     document.getElementById("btn-dev-export-vault")?.addEventListener("click", () => {
@@ -1412,8 +1700,16 @@ class AuthManager {
 
     const permittedCount = vault.users.filter(u => u.status === "permitted").length;
     const pendingCount = vault.users.filter(u => u.status === "pending").length;
+    const revokedCount = vault.users.filter(u => u.status === "revoked").length;
     const activeSales = salesTxns.filter(t => t.status !== "Refunded");
     const totalSalesRevenue = activeSales.reduce((s, t) => s + Number(t.grandTotal || 0), 0);
+
+    const filterCounts = { all: vault.users.length, pending: pendingCount, permitted: permittedCount, revoked: revokedCount };
+    const filterLabels = { all: "All", pending: "Pending", permitted: "Permitted", revoked: "Revoked" };
+    document.querySelectorAll("#dev-users-filter-bar .dev-filter-pill").forEach(pill => {
+      const f = pill.dataset.userFilter || "all";
+      pill.textContent = `${filterLabels[f] || f} (${filterCounts[f] ?? 0})`;
+    });
 
     const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
     setTxt("dev-active-id-display", vault.developer.developerId || "Not Set");
@@ -1431,7 +1727,7 @@ class AuthManager {
     const pendingAlert = document.getElementById("dev-pending-alert");
     if (pendingAlert) {
       if (pendingCount > 0) {
-        pendingAlert.innerHTML = `<strong>${pendingCount} Pending User Request${pendingCount !== 1 ? "s" : ""}:</strong> Review and click <strong>Permit</strong> in the User table below to grant access.`;
+        pendingAlert.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.6rem;"><span><strong>${pendingCount} Pending User Request${pendingCount !== 1 ? "s" : ""}:</strong> Review below or permit all pending users at once.</span><button type="button" class="btn btn-success btn-sm" onclick="authManager.permitAllPendingUsers()">Permit All Pending (${pendingCount})</button></div>`;
         pendingAlert.classList.add("visible");
       } else {
         pendingAlert.classList.remove("visible");
@@ -1469,8 +1765,15 @@ class AuthManager {
     // 1. Every User Details Table (pending requests sorted first)
     const usersBody = document.getElementById("dev-users-table-body");
     if (usersBody) {
+      const validIds = new Set(vault.users.map(u => String(u.uniqueId || "").toUpperCase()));
+      for (const sid of Array.from(this.selectedUserIds)) {
+        if (!validIds.has(String(sid).toUpperCase())) this.selectedUserIds.delete(sid);
+      }
       const rank = { pending: 0, permitted: 1, revoked: 2 };
       let usersList = [...vault.users].sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9));
+      if (this.userStatusFilter && this.userStatusFilter !== "all") {
+        usersList = usersList.filter(u => u.status === this.userStatusFilter);
+      }
       if (searchQ) {
         usersList = usersList.filter(u =>
           (u.uniqueId || "").toLowerCase().includes(searchQ) ||
@@ -1481,7 +1784,7 @@ class AuthManager {
         );
       }
       if (usersList.length === 0) {
-        usersBody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--text-muted);">No users found in Developer Vault.</td></tr>`;
+        usersBody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:2rem;color:var(--text-muted);">No users found in Developer Vault.</td></tr>`;
       } else {
         usersBody.innerHTML = usersList.map(u => {
           const badgeCls = u.status === "permitted" ? "badge-success" : u.status === "pending" ? "badge-warning" : "badge-danger";
@@ -1491,8 +1794,12 @@ class AuthManager {
           const hasPassword = !!(u.passwordHash || u.passcode);
           const stats = userStatsMap[(u.uniqueId || "").toUpperCase()] || { orders: 0, refunded: 0, itemsSold: 0, salesTotal: 0, profitTotal: 0, lastTxnAt: null };
           const safeId = this.escapeHtml(u.uniqueId);
+          const isChecked = this.selectedUserIds.has(u.uniqueId);
           return `
             <tr>
+              <td>
+                <input type="checkbox" class="dev-user-checkbox dev-user-row-check" data-uid="${safeId}" ${isChecked ? "checked" : ""} aria-label="Select ${safeId}">
+              </td>
               <td>
                 <span class="code-id-pill">${safeId}</span>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px;margin-left:4px;font-size:0.7rem;" onclick="authManager.copyText('${safeId}', 'Unique ID copied!')">Copy</button>
@@ -1524,7 +1831,17 @@ class AuthManager {
             </tr>
           `;
         }).join("");
+        usersBody.querySelectorAll(".dev-user-row-check").forEach(cb => {
+          cb.addEventListener("change", () => {
+            const uid = cb.dataset.uid;
+            if (!uid) return;
+            if (cb.checked) this.selectedUserIds.add(uid);
+            else this.selectedUserIds.delete(uid);
+            this.updateBulkSelectionUI();
+          });
+        });
       }
+      this.updateBulkSelectionUI();
     }
 
     // 2. User Transaction Data Table
@@ -1672,6 +1989,20 @@ class AuthManager {
           </tr>
         `).join("");
       }
+    }
+  }
+
+  updateBulkSelectionUI() {
+    const bulkBar = document.getElementById("dev-users-bulk-bar");
+    const countEl = document.getElementById("dev-selected-count");
+    const selectAll = document.getElementById("dev-users-select-all");
+    const rowChecks = Array.from(document.querySelectorAll("#dev-users-table-body .dev-user-row-check"));
+    const n = this.selectedUserIds.size;
+    if (bulkBar) bulkBar.style.display = n > 0 ? "flex" : "none";
+    if (countEl) countEl.textContent = `${n} selected`;
+    if (selectAll) {
+      selectAll.checked = rowChecks.length > 0 && rowChecks.every(cb => cb.checked);
+      selectAll.indeterminate = rowChecks.some(cb => cb.checked) && !selectAll.checked;
     }
   }
 

@@ -110,6 +110,7 @@ class VaultUserSchema(BaseModel):
     createdAt: Optional[str] = None
     permittedAt: Optional[str] = None
     lastLoginAt: Optional[str] = None
+    statusUpdatedAt: Optional[str] = None
 
 
 class VaultActivitySchema(BaseModel):

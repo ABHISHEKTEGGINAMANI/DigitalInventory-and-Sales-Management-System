@@ -381,7 +381,7 @@ def _read_developer_vault(conn: Connection) -> DeveloperVaultSyncResponse:
     user_rows = conn.execute(
         """
         SELECT internal_id, unique_id, name, email, password_hash, status,
-               notes, created_at, permitted_at, last_login_at
+               notes, created_at, permitted_at, last_login_at, updated_at
         FROM vault_users
         ORDER BY
           CASE WHEN status = 'pending' THEN 0 WHEN status = 'permitted' THEN 1 ELSE 2 END,
@@ -400,6 +400,7 @@ def _read_developer_vault(conn: Connection) -> DeveloperVaultSyncResponse:
             "createdAt": r["created_at"].isoformat() if r["created_at"] else None,
             "permittedAt": r["permitted_at"].isoformat() if r["permitted_at"] else None,
             "lastLoginAt": r["last_login_at"].isoformat() if r["last_login_at"] else None,
+            "statusUpdatedAt": r["updated_at"].isoformat() if r["updated_at"] else None,
         }
         for r in user_rows
     ]
