@@ -9,6 +9,9 @@ class OfflineSyncManager {
     this.DEFAULT_API_URL = "http://localhost:8000";
     this.isSyncing = false;
     this.serverReachable = navigator.onLine;
+    this.cloudConnected = false;
+    this.cloudPushTimer = null;
+    this.autoPollInterval = null;
     this.db = null;
 
     if (typeof window.Dexie === "function") {
@@ -68,11 +71,20 @@ class OfflineSyncManager {
     });
     window.addEventListener("offline", () => {
       this.serverReachable = false;
+      this.cloudConnected = false;
       this.refreshSyncStatusUI();
     });
 
     if (navigator.onLine) {
       await this.syncNow();
+    }
+
+    if (!this.autoPollInterval) {
+      this.autoPollInterval = setInterval(() => {
+        if (navigator.onLine && !this.isSyncing && window.authManager && window.authManager.isLoggedIn()) {
+          this.syncCloudWorkspace({ pullOnly: true });
+        }
+      }, 25000);
     }
   }
 
@@ -149,20 +161,251 @@ class OfflineSyncManager {
     }
   }
 
+  hasCustomApiUrl() {
+    return !!(localStorage.getItem(this.API_BASE_KEY) || "").trim();
+  }
+
+  isLocalHostEnv() {
+    const h = (window.location && window.location.hostname) || "";
+    return !h || h === "localhost" || h === "127.0.0.1" || window.location.protocol === "file:";
+  }
+
+  scheduleCloudPush(delayMs = 450) {
+    if (!navigator.onLine) return;
+    if (this.cloudPushTimer) clearTimeout(this.cloudPushTimer);
+    this.cloudPushTimer = setTimeout(() => {
+      this.cloudPushTimer = null;
+      this.syncCloudWorkspace({ pullOnly: false });
+    }, delayMs);
+  }
+
+  async pullCloudBeforeAuth() {
+    if (!navigator.onLine) return false;
+    return this.syncCloudWorkspace({ pullOnly: true });
+  }
+
+  collectFullWorkspaceSnapshot() {
+    const store = window.appStore;
+    const auth = window.authManager;
+    const vault = auth ? auth.getVault() : {};
+    const dev = vault.developer || {};
+    return {
+      workspace_id: "default",
+      settings: store ? store.getSettings() : {},
+      categories: store ? store.getCategories() : ["All"],
+      products: store ? store.getProducts() : [],
+      transactions: store ? store.getTransactions() : [],
+      customers: store ? store.getRegisteredCustomers() : [],
+      users: Array.isArray(vault.users) ? vault.users : [],
+      transactionCopies: Array.isArray(vault.transactionCopies) ? vault.transactionCopies : [],
+      activityLog: Array.isArray(vault.activityLog) ? vault.activityLog : [],
+      developerMeta: {
+        isConfigured: !!dev.isConfigured,
+        developerId: dev.developerId || "",
+        lastSearchQuery: dev.lastSearchQuery || "",
+        deletedUserIds: Array.isArray(dev.deletedUserIds) ? dev.deletedUserIds : [],
+        autoEmailUserTxns: dev.autoEmailUserTxns !== false
+      }
+    };
+  }
+
+  async applyCloudWorkspaceSnapshot(cloud) {
+    if (!cloud || typeof cloud !== "object") return false;
+    let changed = false;
+
+    if (window.appStore) {
+      const store = window.appStore;
+      if (cloud.settings && typeof cloud.settings === "object" && Object.keys(cloud.settings).length > 0) {
+        const mergedSettings = { ...store.getSettings(), ...cloud.settings };
+        localStorage.setItem(store.STORAGE_KEYS.SETTINGS, JSON.stringify(mergedSettings));
+        if (mergedSettings.theme) {
+          document.documentElement.setAttribute("data-theme", mergedSettings.theme);
+        }
+        changed = true;
+      }
+
+      if (Array.isArray(cloud.categories) && cloud.categories.length > 0) {
+        const mergedCats = Array.from(new Set(["All", ...store.getCategories(), ...cloud.categories]));
+        localStorage.setItem(store.STORAGE_KEYS.CATEGORIES, JSON.stringify(mergedCats));
+        changed = true;
+      }
+
+      if (Array.isArray(cloud.products) && cloud.products.length > 0) {
+        const unresolved = this.db ? await this.db.pending_sync.toArray() : [];
+        const unresolvedSkus = new Set(unresolved.map(u => u.sku));
+        const localProds = store.getProducts();
+        const prodMap = new Map(localProds.map(p => [p.sku || p.id, p]));
+        for (const cp of cloud.products) {
+          const key = cp.sku || cp.id;
+          if (!key) continue;
+          const prev = prodMap.get(key);
+          if (!prev) {
+            prodMap.set(key, cp);
+            changed = true;
+          } else {
+            const keepStock = unresolvedSkus.has(cp.sku) ? prev.stock : (cp.stock !== undefined ? cp.stock : prev.stock);
+            prodMap.set(key, { ...prev, ...cp, stock: keepStock });
+            changed = true;
+          }
+        }
+        const mergedProds = Array.from(prodMap.values());
+        localStorage.setItem(store.STORAGE_KEYS.PRODUCTS, JSON.stringify(mergedProds));
+        if (this.db) {
+          await this.db.products.bulkPut(
+            mergedProds.filter(p => p.sku).map(p => ({
+              sku: p.sku,
+              name: p.name,
+              stock_quantity: Math.max(0, Number(p.stock !== undefined ? p.stock : (p.stock_quantity || 0))),
+              updated_at: p.updated_at || new Date().toISOString()
+            }))
+          );
+        }
+      }
+
+      if (Array.isArray(cloud.transactions) && cloud.transactions.length > 0) {
+        const localTxns = store.getTransactions();
+        const txnMap = new Map(localTxns.map(t => [t.id || t.invoiceNumber, t]));
+        for (const ct of cloud.transactions) {
+          const tid = ct.id || ct.invoiceNumber;
+          if (!tid) continue;
+          const prev = txnMap.get(tid);
+          if (!prev) {
+            txnMap.set(tid, ct);
+            changed = true;
+          } else {
+            const status = (prev.status === "Refunded" || ct.status === "Refunded") ? "Refunded" : (ct.status || prev.status);
+            txnMap.set(tid, { ...prev, ...ct, status });
+            changed = true;
+          }
+        }
+        const mergedTxns = Array.from(txnMap.values()).sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
+        localStorage.setItem(store.STORAGE_KEYS.TRANSACTIONS, JSON.stringify(mergedTxns));
+      }
+
+      if (Array.isArray(cloud.customers) && cloud.customers.length > 0) {
+        const localCusts = store.getRegisteredCustomers();
+        const custMap = new Map(localCusts.map(c => [(c.name || "").trim().toLowerCase() || c.id, c]));
+        for (const cc of cloud.customers) {
+          const ck = (cc.name || "").trim().toLowerCase() || cc.id;
+          if (!ck) continue;
+          custMap.set(ck, { ...(custMap.get(ck) || {}), ...cc });
+          changed = true;
+        }
+        localStorage.setItem(store.STORAGE_KEYS.CUSTOMERS, JSON.stringify(Array.from(custMap.values())));
+      }
+    }
+
+    if (window.authManager) {
+      window.authManager.mergeExternalVault({
+        users: cloud.users,
+        transactionCopies: cloud.transactionCopies,
+        activityLog: cloud.activityLog,
+        developerMeta: cloud.developerMeta
+      }, { skipServerSync: true });
+      if (window.authManager.syncStoreTransactionsToVault) {
+        window.authManager.syncStoreTransactionsToVault();
+      }
+      if (window.authManager.syncExistingUsersToVault) {
+        window.authManager.syncExistingUsersToVault();
+      }
+    }
+
+    if (changed && window.appStore) {
+      window.appStore.emit("store:reset", null);
+      if (window.inventoryManager) {
+        window.inventoryManager.render();
+        window.inventoryManager.renderKPIs();
+        window.inventoryManager.renderProcurementAlerts();
+      }
+      if (window.analyticsManager) window.analyticsManager.render();
+      if (window.customerManager) window.customerManager.render();
+    }
+    if (window.authManager && window.authManager.isDeveloper()) {
+      window.authManager.renderDeveloperConsole();
+    }
+    return true;
+  }
+
+  async syncCloudWorkspace({ pullOnly = false } = {}) {
+    if (!navigator.onLine) {
+      this.cloudConnected = false;
+      await this.refreshSyncStatusUI();
+      return false;
+    }
+
+    const customUrlSet = this.hasCustomApiUrl();
+    const apiBase = this.getApiBaseUrl();
+    const endpoints = [];
+
+    if (!this.isLocalHostEnv() && !customUrlSet) {
+      endpoints.push({ kind: "vercel", getUrl: "/api/cloud-sync", postUrl: "/api/cloud-sync" });
+    }
+    if (customUrlSet || this.isLocalHostEnv()) {
+      endpoints.push({
+        kind: "fastapi",
+        getUrl: `${apiBase}/cloud-state`,
+        postUrl: `${apiBase}/cloud-state/sync`
+      });
+    }
+    if (!this.isLocalHostEnv() && customUrlSet) {
+      endpoints.push({ kind: "vercel", getUrl: "/api/cloud-sync", postUrl: "/api/cloud-sync" });
+    }
+
+    const snapshot = pullOnly ? null : this.collectFullWorkspaceSnapshot();
+
+    for (const ep of endpoints) {
+      try {
+        const res = await fetch(pullOnly ? ep.getUrl : ep.postUrl, {
+          method: pullOnly ? "GET" : "POST",
+          headers: pullOnly ? undefined : { "Content-Type": "application/json" },
+          body: pullOnly ? undefined : JSON.stringify(snapshot)
+        });
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (ep.kind === "vercel" && data && data.configured === false) {
+          continue;
+        }
+        await this.applyCloudWorkspaceSnapshot(data);
+        if (data.server_time) this.setLastSyncTime(data.server_time);
+        this.cloudConnected = true;
+        this.serverReachable = true;
+        await this.refreshSyncStatusUI();
+        return true;
+      } catch (e) {
+        // Try next endpoint
+      }
+    }
+
+    this.cloudConnected = false;
+    await this.refreshSyncStatusUI();
+    return false;
+  }
+
   bindUI() {
     const pill = document.getElementById("sync-status-pill");
+    const authPill = document.getElementById("auth-cloud-pill");
     const modal = document.getElementById("modal-sync-status");
     const apiInput = document.getElementById("sync-api-url-input");
     const btnSyncNow = document.getElementById("btn-sync-now");
 
-    pill?.addEventListener("click", async () => {
-      if (apiInput) apiInput.value = this.getApiBaseUrl();
+    const openModal = async () => {
+      if (apiInput) apiInput.value = this.hasCustomApiUrl() ? this.getApiBaseUrl() : (this.isLocalHostEnv() ? this.DEFAULT_API_URL : "");
       await this.renderSyncQueueModal();
       if (modal) modal.classList.add("active");
-    });
+    };
+
+    pill?.addEventListener("click", openModal);
+    authPill?.addEventListener("click", openModal);
 
     btnSyncNow?.addEventListener("click", async () => {
-      if (apiInput) this.setApiBaseUrl(apiInput.value);
+      if (apiInput) {
+        const val = apiInput.value.trim().replace(/\/+$/, "");
+        if (val) {
+          this.setApiBaseUrl(val);
+        } else {
+          localStorage.removeItem(this.API_BASE_KEY);
+        }
+      }
       await this.syncNow({ manual: true });
       await this.renderSyncQueueModal();
     });
@@ -367,8 +610,9 @@ class OfflineSyncManager {
         this.setLastSyncTime(pullData.server_time);
       }
 
-      // 3. Connect & sync Developer Vault (user requests, permissions, transactions, activity logs)
+      // 3. Connect & sync Developer Vault + full Cloud Workspace state across devices
       await this.syncDeveloperVault();
+      await this.syncCloudWorkspace({ pullOnly: false });
 
       this.serverReachable = true;
 
@@ -438,35 +682,51 @@ class OfflineSyncManager {
     const dot = document.getElementById("sync-status-dot");
     const text = document.getElementById("sync-status-text");
     const badge = document.getElementById("sync-pending-badge");
-    if (!pill || !dot || !text || !badge) return;
+    const authPill = document.getElementById("auth-cloud-pill");
+    const authDot = document.getElementById("auth-cloud-dot");
+    const authText = document.getElementById("auth-cloud-text");
 
     const stats = await this.getQueueStats();
     const online = navigator.onLine;
 
-    pill.classList.remove("is-offline", "is-syncing", "is-conflict");
-
+    let label = "Online";
+    let modeClass = "";
     if (this.isSyncing) {
-      pill.classList.add("is-syncing");
-      text.textContent = "Syncing...";
+      label = "Syncing...";
+      modeClass = "is-syncing";
     } else if (!online) {
-      pill.classList.add("is-offline");
-      text.textContent = "Offline";
+      label = "Offline";
+      modeClass = "is-offline";
     } else if (stats.conflicts > 0) {
-      pill.classList.add("is-conflict");
-      text.textContent = "Sync Conflict";
+      label = "Sync Conflict";
+      modeClass = "is-conflict";
+    } else if (this.cloudConnected) {
+      label = "Cloud Synced";
     } else if (!this.serverReachable && stats.pending > 0) {
-      pill.classList.add("is-offline");
-      text.textContent = "API Queued";
+      label = "API Queued";
+      modeClass = "is-offline";
     } else {
-      text.textContent = "Online";
+      label = "Local Mode";
+      modeClass = "is-offline";
     }
 
-    const totalUnsynced = stats.total;
-    if (totalUnsynced > 0) {
-      badge.textContent = String(totalUnsynced);
-      badge.style.display = "inline-flex";
-    } else {
-      badge.style.display = "none";
+    if (pill && dot && text && badge) {
+      pill.classList.remove("is-offline", "is-syncing", "is-conflict");
+      if (modeClass) pill.classList.add(modeClass);
+      text.textContent = label;
+      const totalUnsynced = stats.total;
+      if (totalUnsynced > 0) {
+        badge.textContent = String(totalUnsynced);
+        badge.style.display = "inline-flex";
+      } else {
+        badge.style.display = "none";
+      }
+    }
+
+    if (authPill && authDot && authText) {
+      authPill.classList.remove("is-offline", "is-syncing", "is-conflict");
+      if (modeClass) authPill.classList.add(modeClass);
+      authText.textContent = this.cloudConnected ? "Cloud Synced" : (online ? "Connect Cloud Sync" : "Offline");
     }
   }
 
@@ -488,7 +748,7 @@ class OfflineSyncManager {
 
     if (stateEl) {
       stateEl.textContent = navigator.onLine
-        ? (this.serverReachable ? "Online (Connected)" : "Online (Local Queue Only)")
+        ? (this.cloudConnected ? "Cloud Synced" : (this.serverReachable ? "Online (Connected)" : "Local Mode Only"))
         : "Offline";
     }
     if (lastEl) {

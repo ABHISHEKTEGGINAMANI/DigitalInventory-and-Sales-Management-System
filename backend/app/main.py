@@ -12,6 +12,8 @@ from psycopg.types.json import Jsonb
 
 from .db import apply_migrations, close_pool, get_conn, init_pool
 from .schemas import (
+    CloudWorkspaceSyncRequest,
+    CloudWorkspaceSyncResponse,
     DeveloperVaultSyncRequest,
     DeveloperVaultSyncResponse,
     ProductOut,
@@ -503,93 +505,299 @@ def delete_vault_user(unique_id: str) -> dict[str, str]:
     return {"status": "deleted", "uniqueId": unique_id.strip().upper()}
 
 
+def _sync_vault_entities_in_tx(
+    conn: Connection,
+    users: list[VaultUserSchema],
+    transaction_copies: list[dict],
+    activity_log: list,
+    deleted_user_ids: Optional[list[str]] = None,
+) -> None:
+    """Upsert vault users, transaction copies, and developer activity logs inside an open transaction."""
+    deleted_set = {str(uid).upper() for uid in (deleted_user_ids or []) if uid}
+
+    for u in users:
+        if u.uniqueId.upper() in deleted_set:
+            continue
+        conn.execute(
+            """
+            INSERT INTO vault_users (
+                unique_id, internal_id, name, email, password_hash,
+                status, notes, created_at, permitted_at, last_login_at, updated_at
+            )
+            VALUES (
+                %s, %s, %s, %s, %s, %s, %s,
+                COALESCE(%s::timestamptz, NOW()),
+                %s::timestamptz,
+                %s::timestamptz,
+                NOW()
+            )
+            ON CONFLICT (unique_id) DO UPDATE SET
+                name = EXCLUDED.name,
+                email = COALESCE(NULLIF(EXCLUDED.email, ''), vault_users.email),
+                password_hash = COALESCE(NULLIF(EXCLUDED.password_hash, ''), vault_users.password_hash),
+                status = EXCLUDED.status,
+                notes = EXCLUDED.notes,
+                permitted_at = COALESCE(EXCLUDED.permitted_at, vault_users.permitted_at),
+                last_login_at = GREATEST(vault_users.last_login_at, EXCLUDED.last_login_at),
+                updated_at = NOW()
+            """,
+            (
+                u.uniqueId.upper(),
+                u.id,
+                u.name,
+                u.email or "",
+                u.passwordHash or "",
+                u.status,
+                u.notes or "",
+                u.createdAt,
+                u.permittedAt,
+                u.lastLoginAt,
+            ),
+        )
+
+    for c in transaction_copies:
+        copy_id = str(c.get("copyId") or "")
+        if not copy_id:
+            continue
+        conn.execute(
+            """
+            INSERT INTO vault_transaction_copies (
+                copy_id, event_type, actor_role, actor_id, actor_name,
+                actor_email, invoice_number, grand_total, payload, copied_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s::timestamptz, NOW()))
+            ON CONFLICT (copy_id) DO NOTHING
+            """,
+            (
+                copy_id,
+                str(c.get("eventType") or "SALE"),
+                str(c.get("actorRole") or "system"),
+                str(c.get("actorId") or "SYSTEM"),
+                str(c.get("actorName") or "System"),
+                str(c.get("actorEmail") or ""),
+                str(c.get("invoiceNumber") or ""),
+                float(c.get("grandTotal") or 0),
+                Jsonb(c),
+                c.get("copiedAt"),
+            ),
+        )
+
+    for a in activity_log:
+        conn.execute(
+            """
+            INSERT INTO developer_activity_log (
+                activity_id, developer_id, action, summary, meta, created_at
+            )
+            VALUES (%s, %s, %s, %s, %s, COALESCE(%s::timestamptz, NOW()))
+            ON CONFLICT (activity_id) DO NOTHING
+            """,
+            (
+                a.id,
+                a.developerId or "",
+                a.action,
+                a.summary,
+                Jsonb(a.meta or {}),
+                a.timestamp or None,
+            ),
+        )
+
+
+def _merge_dict_items(existing: list[dict], incoming: list[dict], key_fn, sort_key=None) -> list[dict]:
+    """Merge lists of JSON records by key without losing existing records."""
+    merged: dict[str, dict] = {}
+    for item in existing:
+        if isinstance(item, dict):
+            k = key_fn(item)
+            if k:
+                merged[k] = item
+    for item in incoming:
+        if isinstance(item, dict):
+            k = key_fn(item)
+            if k:
+                merged[k] = {**merged.get(k, {}), **item}
+    result = list(merged.values())
+    if sort_key:
+        result.sort(key=sort_key, reverse=True)
+    return result
+
+
+def _read_cloud_workspace(conn: Connection, workspace_id: str = "default") -> CloudWorkspaceSyncResponse:
+    """Read merged cloud workspace state + Developer Vault from PostgreSQL."""
+    vault = _read_developer_vault(conn)
+    row = conn.execute(
+        """
+        SELECT settings, categories, catalog_products, transactions, customers, developer_meta
+        FROM cloud_workspace_state
+        WHERE workspace_id = %s
+        """,
+        (workspace_id,),
+    ).fetchone()
+
+    if row is None:
+        return CloudWorkspaceSyncResponse(
+            workspace_id=workspace_id,
+            settings={},
+            categories=["All"],
+            products=[],
+            transactions=[],
+            customers=[],
+            users=vault.users,
+            transactionCopies=vault.transactionCopies,
+            activityLog=vault.activityLog,
+            developerMeta={},
+            server_time=vault.server_time,
+        )
+
+    return CloudWorkspaceSyncResponse(
+        workspace_id=workspace_id,
+        settings=row["settings"] or {},
+        categories=row["categories"] or ["All"],
+        products=row["catalog_products"] or [],
+        transactions=row["transactions"] or [],
+        customers=row["customers"] or [],
+        users=vault.users,
+        transactionCopies=vault.transactionCopies,
+        activityLog=vault.activityLog,
+        developerMeta=row["developer_meta"] or {},
+        server_time=vault.server_time,
+    )
+
+
 @app.post("/developer-vault/sync", response_model=DeveloperVaultSyncResponse)
 def sync_developer_vault(payload: DeveloperVaultSyncRequest) -> DeveloperVaultSyncResponse:
     """Merge local users/requests, transaction copies, and developer activity logs with PostgreSQL."""
     with get_conn() as conn:
         with conn.transaction():
-            for u in payload.users:
-                conn.execute(
-                    """
-                    INSERT INTO vault_users (
-                        unique_id, internal_id, name, email, password_hash,
-                        status, notes, created_at, permitted_at, last_login_at, updated_at
-                    )
-                    VALUES (
-                        %s, %s, %s, %s, %s, %s, %s,
-                        COALESCE(%s::timestamptz, NOW()),
-                        %s::timestamptz,
-                        %s::timestamptz,
-                        NOW()
-                    )
-                    ON CONFLICT (unique_id) DO UPDATE SET
-                        name = EXCLUDED.name,
-                        email = COALESCE(NULLIF(EXCLUDED.email, ''), vault_users.email),
-                        password_hash = COALESCE(NULLIF(EXCLUDED.password_hash, ''), vault_users.password_hash),
-                        status = EXCLUDED.status,
-                        notes = EXCLUDED.notes,
-                        permitted_at = COALESCE(EXCLUDED.permitted_at, vault_users.permitted_at),
-                        last_login_at = GREATEST(vault_users.last_login_at, EXCLUDED.last_login_at),
-                        updated_at = NOW()
-                    """,
-                    (
-                        u.uniqueId.upper(),
-                        u.id,
-                        u.name,
-                        u.email or "",
-                        u.passwordHash or "",
-                        u.status,
-                        u.notes or "",
-                        u.createdAt,
-                        u.permittedAt,
-                        u.lastLoginAt,
-                    ),
-                )
-
-            for c in payload.transactionCopies:
-                copy_id = str(c.get("copyId") or "")
-                if not copy_id:
-                    continue
-                conn.execute(
-                    """
-                    INSERT INTO vault_transaction_copies (
-                        copy_id, event_type, actor_role, actor_id, actor_name,
-                        actor_email, invoice_number, grand_total, payload, copied_at
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s::timestamptz, NOW()))
-                    ON CONFLICT (copy_id) DO NOTHING
-                    """,
-                    (
-                        copy_id,
-                        str(c.get("eventType") or "SALE"),
-                        str(c.get("actorRole") or "system"),
-                        str(c.get("actorId") or "SYSTEM"),
-                        str(c.get("actorName") or "System"),
-                        str(c.get("actorEmail") or ""),
-                        str(c.get("invoiceNumber") or ""),
-                        float(c.get("grandTotal") or 0),
-                        Jsonb(c),
-                        c.get("copiedAt"),
-                    ),
-                )
-
-            for a in payload.activityLog:
-                conn.execute(
-                    """
-                    INSERT INTO developer_activity_log (
-                        activity_id, developer_id, action, summary, meta, created_at
-                    )
-                    VALUES (%s, %s, %s, %s, %s, COALESCE(%s::timestamptz, NOW()))
-                    ON CONFLICT (activity_id) DO NOTHING
-                    """,
-                    (
-                        a.id,
-                        a.developerId or "",
-                        a.action,
-                        a.summary,
-                        Jsonb(a.meta or {}),
-                        a.timestamp or None,
-                    ),
-                )
-
+            _sync_vault_entities_in_tx(
+                conn,
+                payload.users,
+                payload.transactionCopies,
+                payload.activityLog,
+            )
             return _read_developer_vault(conn)
+
+
+@app.get("/cloud-state", response_model=CloudWorkspaceSyncResponse)
+def get_cloud_state(
+    workspace_id: str = Query(default="default", min_length=1, max_length=64),
+) -> CloudWorkspaceSyncResponse:
+    """Fetch complete cloud workspace state for cross-device login & restore."""
+    with get_conn() as conn:
+        return _read_cloud_workspace(conn, workspace_id)
+
+
+@app.post("/cloud-state/sync", response_model=CloudWorkspaceSyncResponse)
+def sync_cloud_state(payload: CloudWorkspaceSyncRequest) -> CloudWorkspaceSyncResponse:
+    """Merge and persist complete store + user history + Developer Vault state to PostgreSQL."""
+    with get_conn() as conn:
+        with conn.transaction():
+            conn.execute(
+                "INSERT INTO cloud_workspace_state (workspace_id) VALUES (%s) ON CONFLICT (workspace_id) DO NOTHING",
+                (payload.workspace_id,),
+            )
+            current = conn.execute(
+                """
+                SELECT settings, categories, catalog_products, transactions, customers, developer_meta
+                FROM cloud_workspace_state
+                WHERE workspace_id = %s
+                FOR UPDATE
+                """,
+                (payload.workspace_id,),
+            ).fetchone()
+
+            cur_settings = (current and current["settings"]) or {}
+            cur_cats = (current and current["categories"]) or ["All"]
+            cur_prods = (current and current["catalog_products"]) or []
+            cur_txns = (current and current["transactions"]) or []
+            cur_custs = (current and current["customers"]) or []
+            cur_dev_meta = (current and current["developer_meta"]) or {}
+
+            merged_settings = {**cur_settings, **(payload.settings or {})}
+            merged_cats = list(dict.fromkeys(["All", *cur_cats, *(payload.categories or [])]))
+            merged_prods = _merge_dict_items(
+                cur_prods,
+                payload.products or [],
+                lambda p: str(p.get("sku") or p.get("id") or ""),
+            )
+            merged_txns = _merge_dict_items(
+                cur_txns,
+                payload.transactions or [],
+                lambda t: str(t.get("id") or t.get("invoiceNumber") or ""),
+                sort_key=lambda t: str(t.get("timestamp") or ""),
+            )
+            refunded_ids = {
+                str(t.get("id") or t.get("invoiceNumber") or "")
+                for t in (*cur_txns, *(payload.transactions or []))
+                if isinstance(t, dict) and t.get("status") == "Refunded"
+            }
+            for txn in merged_txns:
+                tid = str(txn.get("id") or txn.get("invoiceNumber") or "")
+                if tid in refunded_ids:
+                    txn["status"] = "Refunded"
+
+            merged_custs = _merge_dict_items(
+                cur_custs,
+                payload.customers or [],
+                lambda c: str(c.get("name") or "").strip().lower() or str(c.get("id") or ""),
+            )
+
+            deleted_uids = list(
+                dict.fromkeys(
+                    [
+                        *(cur_dev_meta.get("deletedUserIds") or []),
+                        *((payload.developerMeta or {}).get("deletedUserIds") or []),
+                    ]
+                )
+            )
+            merged_dev_meta = {
+                **cur_dev_meta,
+                **(payload.developerMeta or {}),
+                "deletedUserIds": deleted_uids,
+            }
+
+            for p in merged_prods:
+                sku = str(p.get("sku") or "").strip()
+                name = str(p.get("name") or sku).strip()
+                if not sku:
+                    continue
+                stock_qty = max(0, int(p.get("stock", p.get("stock_quantity", 0)) or 0))
+                conn.execute(
+                    """
+                    INSERT INTO products (sku, name, stock_quantity)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT (sku) DO NOTHING
+                    """,
+                    (sku[:64], name[:160], stock_qty),
+                )
+
+            _sync_vault_entities_in_tx(
+                conn,
+                payload.users,
+                payload.transactionCopies,
+                payload.activityLog,
+                deleted_uids,
+            )
+
+            conn.execute(
+                """
+                UPDATE cloud_workspace_state
+                SET settings = %s,
+                    categories = %s,
+                    catalog_products = %s,
+                    transactions = %s,
+                    customers = %s,
+                    developer_meta = %s,
+                    updated_at = NOW()
+                WHERE workspace_id = %s
+                """,
+                (
+                    Jsonb(merged_settings),
+                    Jsonb(merged_cats),
+                    Jsonb(merged_prods),
+                    Jsonb(merged_txns),
+                    Jsonb(merged_custs),
+                    Jsonb(merged_dev_meta),
+                    payload.workspace_id,
+                ),
+            )
+            return _read_cloud_workspace(conn, payload.workspace_id)

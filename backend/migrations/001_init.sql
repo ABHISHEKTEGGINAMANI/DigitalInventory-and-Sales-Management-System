@@ -67,3 +67,15 @@ CREATE INDEX IF NOT EXISTS idx_vault_users_status
 
 CREATE INDEX IF NOT EXISTS idx_dev_activity_created_at
   ON developer_activity_log (created_at DESC);
+
+-- Full cross-device cloud workspace snapshot (settings, categories, full catalog, transactions, customers, developer state)
+CREATE TABLE IF NOT EXISTS cloud_workspace_state (
+  workspace_id VARCHAR(64) PRIMARY KEY DEFAULT 'default',
+  settings JSONB NOT NULL DEFAULT '{}'::jsonb,
+  categories JSONB NOT NULL DEFAULT '["All"]'::jsonb,
+  catalog_products JSONB NOT NULL DEFAULT '[]'::jsonb,
+  transactions JSONB NOT NULL DEFAULT '[]'::jsonb,
+  customers JSONB NOT NULL DEFAULT '[]'::jsonb,
+  developer_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

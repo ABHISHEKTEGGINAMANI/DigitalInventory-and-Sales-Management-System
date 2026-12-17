@@ -94,8 +94,13 @@ class AuthManager {
     if (!skipBroadcast && this.vaultChannel) {
       try { this.vaultChannel.postMessage({ type: "vault:updated", at: Date.now() }); } catch (e) { }
     }
-    if (!skipServerSync && navigator.onLine && window.syncManager && typeof window.syncManager.syncDeveloperVault === "function") {
-      window.syncManager.syncDeveloperVault();
+    if (!skipServerSync && navigator.onLine && window.syncManager) {
+      if (typeof window.syncManager.syncDeveloperVault === "function") {
+        window.syncManager.syncDeveloperVault();
+      }
+      if (typeof window.syncManager.scheduleCloudPush === "function") {
+        window.syncManager.scheduleCloudPush();
+      }
     }
   }
 
@@ -127,11 +132,36 @@ class AuthManager {
     const local = this.getVault();
     let changed = false;
 
+    const extMeta = extVault.developerMeta || {};
+    if (extMeta && typeof extMeta === "object") {
+      if (extMeta.isConfigured && !local.developer.isConfigured) {
+        local.developer.isConfigured = true;
+        changed = true;
+      }
+      if (extMeta.developerId && !local.developer.developerId) {
+        local.developer.developerId = extMeta.developerId;
+        changed = true;
+      }
+      if (extMeta.lastSearchQuery && !local.developer.lastSearchQuery) {
+        local.developer.lastSearchQuery = extMeta.lastSearchQuery;
+        changed = true;
+      }
+      if (Array.isArray(extMeta.deletedUserIds) && extMeta.deletedUserIds.length > 0) {
+        const mergedDel = Array.from(new Set([...(local.developer.deletedUserIds || []), ...extMeta.deletedUserIds].map(id => String(id).toUpperCase())));
+        if (mergedDel.length !== (local.developer.deletedUserIds || []).length) {
+          local.developer.deletedUserIds = mergedDel;
+          local.users = local.users.filter(u => !mergedDel.includes(String(u.uniqueId || "").toUpperCase()));
+          changed = true;
+        }
+      }
+    }
+
+    const deletedSet = new Set((local.developer.deletedUserIds || []).map(id => String(id).toUpperCase()));
     const extUsers = Array.isArray(extVault.users) ? extVault.users : [];
     const localUserMap = new Map(local.users.map(u => [(u.uniqueId || "").toUpperCase(), u]));
     for (const eu of extUsers) {
       const uid = (eu.uniqueId || "").toUpperCase();
-      if (!uid) continue;
+      if (!uid || deletedSet.has(uid)) continue;
       const existing = localUserMap.get(uid);
       if (!existing) {
         local.users.unshift(eu);
@@ -453,6 +483,10 @@ class AuthManager {
     if (!cleanId) return { ok: false, error: "Please enter your Unique User ID." };
     if (!cleanEmail) return { ok: false, error: "Please enter your Email ID." };
 
+    if (window.syncManager && typeof window.syncManager.pullCloudBeforeAuth === "function" && navigator.onLine) {
+      await window.syncManager.pullCloudBeforeAuth();
+    }
+
     const vault = this.getVault();
     const user = vault.users.find(u => u.uniqueId.toUpperCase() === cleanId);
     if (!user) {
@@ -510,6 +544,10 @@ class AuthManager {
   async sendUserRecoveryCode(emailInput) {
     const cleanEmail = (emailInput || "").trim().toLowerCase();
     if (!cleanEmail) return { ok: false, error: "Please enter your registered Email ID." };
+
+    if (window.syncManager && typeof window.syncManager.pullCloudBeforeAuth === "function" && navigator.onLine) {
+      await window.syncManager.pullCloudBeforeAuth();
+    }
 
     const vault = this.getVault();
     const user = vault.users.find(u => (u.email || "").toLowerCase() === cleanEmail);

@@ -470,12 +470,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  window.onAuthSessionStarted = () => {
+  window.onAuthSessionStarted = async () => {
     if (window.authManager) window.authManager.applyRoleBarrier();
-    if (window.syncManager && navigator.onLine) window.syncManager.syncNow();
-    refreshAllViews();
     const isDev = window.authManager && window.authManager.isDeveloper();
+    refreshAllViews();
     switchView(isDev ? "developer" : "dashboard");
+    if (window.syncManager && navigator.onLine) {
+      await window.syncManager.syncNow();
+      refreshAllViews();
+    }
   };
 
   // Live sync across tabs when another tab records a sale, refund, or vault update

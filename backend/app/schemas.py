@@ -142,3 +142,36 @@ class DeveloperVaultSyncResponse(BaseModel):
     transactionCopies: list[dict]
     activityLog: list[dict]
     server_time: datetime
+
+
+class CloudWorkspaceSyncRequest(BaseModel):
+    """Complete multi-device cloud state snapshot payload."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    workspace_id: str = Field(default="default", min_length=1, max_length=64)
+    settings: dict = Field(default_factory=dict)
+    categories: list[str] = Field(default_factory=lambda: ["All"])
+    products: list[dict] = Field(default_factory=list)
+    transactions: list[dict] = Field(default_factory=list)
+    customers: list[dict] = Field(default_factory=list)
+    users: list[VaultUserSchema] = Field(default_factory=list)
+    transactionCopies: list[dict] = Field(default_factory=list)
+    activityLog: list[VaultActivitySchema] = Field(default_factory=list)
+    developerMeta: dict = Field(default_factory=dict)
+
+
+class CloudWorkspaceSyncResponse(BaseModel):
+    """Merged multi-device cloud state returned to any client/device."""
+
+    workspace_id: str
+    settings: dict
+    categories: list[str]
+    products: list[dict]
+    transactions: list[dict]
+    customers: list[dict]
+    users: list[dict]
+    transactionCopies: list[dict]
+    activityLog: list[dict]
+    developerMeta: dict
+    server_time: datetime

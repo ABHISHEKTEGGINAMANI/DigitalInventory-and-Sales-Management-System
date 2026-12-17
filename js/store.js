@@ -33,6 +33,9 @@ class Store {
     localStorage.setItem(this.STORAGE_KEYS.TRANSACTIONS, JSON.stringify(seedTxns));
 
     localStorage.setItem(this.STORAGE_KEYS.CUSTOMERS, JSON.stringify([]));
+    if (window.syncManager && typeof window.syncManager.scheduleCloudPush === "function") {
+      window.syncManager.scheduleCloudPush();
+    }
 
     this.emit("store:reset", null);
   }
@@ -69,6 +72,9 @@ class Store {
     const current = this.getSettings();
     const updated = { ...current, ...newSettings };
     localStorage.setItem(this.STORAGE_KEYS.SETTINGS, JSON.stringify(updated));
+    if (window.syncManager && typeof window.syncManager.scheduleCloudPush === "function") {
+      window.syncManager.scheduleCloudPush();
+    }
     this.emit("settings:updated", updated);
     return updated;
   }
@@ -90,6 +96,9 @@ class Store {
     if (!cats.includes(trimmed)) {
       cats.push(trimmed);
       localStorage.setItem(this.STORAGE_KEYS.CATEGORIES, JSON.stringify(cats));
+      if (window.syncManager && typeof window.syncManager.scheduleCloudPush === "function") {
+        window.syncManager.scheduleCloudPush();
+      }
       this.emit("categories:updated", cats);
       return true;
     }
@@ -133,6 +142,7 @@ class Store {
     if (window.syncManager) {
       window.syncManager.upsertProductCache(newProduct);
       window.syncManager.ensureProductOnServer(newProduct);
+      window.syncManager.scheduleCloudPush();
     }
     this.emit("products:updated", products);
     this.emit("product:added", newProduct);
@@ -168,6 +178,7 @@ class Store {
       } else {
         window.syncManager.upsertProductCache(products[index]);
       }
+      window.syncManager.scheduleCloudPush();
     }
     this.emit("products:updated", products);
     this.emit("product:updated", products[index]);
@@ -189,6 +200,9 @@ class Store {
     const products = this.getProducts();
     const filtered = products.filter(p => p.id !== id);
     localStorage.setItem(this.STORAGE_KEYS.PRODUCTS, JSON.stringify(filtered));
+    if (window.syncManager && typeof window.syncManager.scheduleCloudPush === "function") {
+      window.syncManager.scheduleCloudPush();
+    }
     this.emit("products:updated", filtered);
     return true;
   }
@@ -210,6 +224,9 @@ class Store {
         quantity_delta: appliedDelta,
         reason
       });
+    }
+    if (window.syncManager && typeof window.syncManager.scheduleCloudPush === "function") {
+      window.syncManager.scheduleCloudPush();
     }
     this.emit("products:updated", products);
     this.emit("stock:adjusted", { product: prod, delta: qtyDelta });
@@ -363,6 +380,7 @@ class Store {
           reason: `POS Sale ${invoiceNumber}`
         });
       });
+      window.syncManager.scheduleCloudPush(200);
     }
 
     this.emit("sale:completed", {
@@ -411,6 +429,7 @@ class Store {
           reason: `Refund ${txn.invoiceNumber}`
         });
       });
+      window.syncManager.scheduleCloudPush(200);
     }
 
     this.emit("products:updated", products);
@@ -442,6 +461,9 @@ class Store {
     };
     list.unshift(newCust);
     localStorage.setItem(this.STORAGE_KEYS.CUSTOMERS, JSON.stringify(list));
+    if (window.syncManager && typeof window.syncManager.scheduleCloudPush === "function") {
+      window.syncManager.scheduleCloudPush();
+    }
     this.emit("customers:updated", list);
     return newCust;
   }
@@ -578,6 +600,9 @@ class Store {
       }
       if (window.authManager && typeof window.authManager.syncExistingUsersToVault === "function") {
         window.authManager.syncExistingUsersToVault();
+      }
+      if (window.syncManager && typeof window.syncManager.scheduleCloudPush === "function") {
+        window.syncManager.scheduleCloudPush(100);
       }
       this.emit("store:reset", null);
       return true;

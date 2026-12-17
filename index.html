@@ -42,7 +42,13 @@
             <div class="auth-subtitle">Sign in with a Developer-permitted Unique ID or Developer Access</div>
           </div>
         </div>
-        <button type="button" class="btn-icon auth-theme-btn" id="btn-auth-theme-toggle" title="Toggle Dark/Light Mode"
+        <div style="display:flex;align-items:center;gap:0.45rem;flex-shrink:0;">
+          <button type="button" class="sync-status-pill" id="auth-cloud-pill" style="height:32px;padding:0 0.6rem;font-size:0.72rem;"
+            title="Cross-Device Cloud Sync Status & Settings">
+            <span class="sync-status-dot" id="auth-cloud-dot"></span>
+            <span id="auth-cloud-text">Cloud Sync</span>
+          </button>
+          <button type="button" class="btn-icon auth-theme-btn" id="btn-auth-theme-toggle" title="Toggle Dark/Light Mode"
           aria-label="Toggle Theme">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="5" />
@@ -357,9 +363,9 @@
         </div>
 
         <div class="header-right">
-          <!-- Offline-First Sync Status Indicator -->
-          <button type="button" class="sync-status-pill user-only" id="sync-status-pill"
-            title="Offline Sync Status & Pending Queue (Click to inspect / sync)">
+          <!-- Offline-First & Cloud Sync Status Indicator -->
+          <button type="button" class="sync-status-pill" id="sync-status-pill"
+            title="Cross-Device Cloud Sync Status & Pending Queue (Click to inspect / sync)">
             <span class="sync-status-dot" id="sync-status-dot"></span>
             <span id="sync-status-text">Online</span>
             <span class="sync-pending-badge" id="sync-pending-badge" style="display:none;">0</span>
@@ -1748,7 +1754,7 @@
   </div>
 
   <!-- 8. OFFLINE-FIRST SYNC & CONFLICT QUEUE MODAL -->
-  <div class="modal-overlay" id="modal-sync-status">
+  <div class="modal-overlay" id="modal-sync-status" style="z-index:10020;">
     <div class="modal-dialog modal-lg">
       <div class="modal-header">
         <h3 class="modal-title">Offline Sync &amp; Pending Queue (IndexedDB / PostgreSQL)</h3>
@@ -1772,8 +1778,8 @@
 
         <div class="form-row" style="align-items:flex-end; margin-bottom:1rem;">
           <div class="form-group" style="flex:1; margin-bottom:0;">
-            <label class="form-label">FastAPI Backend URL</label>
-            <input type="url" class="form-control" id="sync-api-url-input" placeholder="http://localhost:8000">
+            <label class="form-label">Cloud / FastAPI Backend URL (optional on Vercel with Cloud Env Vars)</label>
+            <input type="url" class="form-control" id="sync-api-url-input" placeholder="Leave blank for /api/cloud-sync, or enter https://your-backend.onrender.com">
           </div>
           <button type="button" class="btn btn-primary" id="btn-sync-now">Sync Now</button>
         </div>
