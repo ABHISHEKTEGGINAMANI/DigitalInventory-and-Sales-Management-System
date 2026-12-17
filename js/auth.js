@@ -14,6 +14,7 @@ class AuthManager {
       publicKey: "zYLWoKFTyuJwJ-jA5"
     };
     this.MAX_JSON_SNAPSHOTS = 10;
+    this.vaultChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("apex_vault_sync") : null;
     this.ensureVault();
   }
 
@@ -26,12 +27,15 @@ class AuthManager {
         recoveryEmail: this.RECOVERY_EMAIL,
         pendingUniqueId: null,
         pendingExpiresAt: 0,
+        lastSearchQuery: "",
+        deletedUserIds: [],
         autoEmailUserTxns: true,
         emailjs: { ...this.DEFAULT_EMAILJS }
       },
       users: [],
       transactionCopies: [],
-      jsonSnapshots: []
+      jsonSnapshots: [],
+      activityLog: []
     };
   }
 
@@ -54,16 +58,19 @@ class AuthManager {
         developer: dev,
         users: Array.isArray(parsed.users) ? parsed.users : [],
         transactionCopies: Array.isArray(parsed.transactionCopies) ? parsed.transactionCopies : [],
-        jsonSnapshots: Array.isArray(parsed.jsonSnapshots) ? parsed.jsonSnapshots : []
+        jsonSnapshots: Array.isArray(parsed.jsonSnapshots) ? parsed.jsonSnapshots : [],
+        activityLog: Array.isArray(parsed.activityLog) ? parsed.activityLog : []
       };
     } catch (e) {
       return this.defaultVault();
     }
   }
 
-  saveVault(vault) {
+  saveVault(vault, { skipBroadcast = false, skipIndexedDb = false, skipServerSync = false } = {}) {
+    let persisted = false;
     try {
       localStorage.setItem(this.VAULT_KEY, JSON.stringify(vault));
+      persisted = true;
     } catch (e) {
       const limits = [5, 2, 1, 0];
       for (const keep of limits) {
@@ -72,13 +79,110 @@ class AuthManager {
             vault.jsonSnapshots = vault.jsonSnapshots.slice(0, keep);
           }
           localStorage.setItem(this.VAULT_KEY, JSON.stringify(vault));
-          return;
+          persisted = true;
+          break;
         } catch (innerErr) {
-          // Try smaller snapshot retention to preserve users & transactionCopies
+          // Try smaller snapshot retention to preserve users, transactions & activityLog
         }
       }
-      console.error("Failed to persist developer vault:", e);
+      if (!persisted) console.error("Failed to persist developer vault:", e);
     }
+
+    if (!skipIndexedDb && window.syncManager && typeof window.syncManager.saveVaultToIndexedDB === "function") {
+      window.syncManager.saveVaultToIndexedDB(vault);
+    }
+    if (!skipBroadcast && this.vaultChannel) {
+      try { this.vaultChannel.postMessage({ type: "vault:updated", at: Date.now() }); } catch (e) { }
+    }
+    if (!skipServerSync && navigator.onLine && window.syncManager && typeof window.syncManager.syncDeveloperVault === "function") {
+      window.syncManager.syncDeveloperVault();
+    }
+  }
+
+  logDeveloperActivity(action, summary, meta = {}, existingVault = null) {
+    const vault = existingVault || this.getVault();
+    const session = this.getSession();
+    const devId = (session && session.role === "developer" ? session.id : "") || vault.developer.developerId || "";
+    const entry = {
+      id: "ACT-" + Date.now() + "-" + Math.floor(100 + Math.random() * 900),
+      timestamp: new Date().toISOString(),
+      developerId: devId,
+      action,
+      summary,
+      meta: meta || {}
+    };
+    if (!Array.isArray(vault.activityLog)) vault.activityLog = [];
+    vault.activityLog.unshift(entry);
+    if (vault.activityLog.length > 200) {
+      vault.activityLog = vault.activityLog.slice(0, 200);
+    }
+    if (!existingVault) {
+      this.saveVault(vault);
+    }
+    return entry;
+  }
+
+  mergeExternalVault(extVault, { skipServerSync = false } = {}) {
+    if (!extVault || typeof extVault !== "object") return false;
+    const local = this.getVault();
+    let changed = false;
+
+    const extUsers = Array.isArray(extVault.users) ? extVault.users : [];
+    const localUserMap = new Map(local.users.map(u => [(u.uniqueId || "").toUpperCase(), u]));
+    for (const eu of extUsers) {
+      const uid = (eu.uniqueId || "").toUpperCase();
+      if (!uid) continue;
+      const existing = localUserMap.get(uid);
+      if (!existing) {
+        local.users.unshift(eu);
+        localUserMap.set(uid, eu);
+        changed = true;
+      } else {
+        const existingRank = existing.status === "pending" ? 0 : 1;
+        const extRank = eu.status === "pending" ? 0 : 1;
+        if (extRank > existingRank || (eu.lastLoginAt && (!existing.lastLoginAt || eu.lastLoginAt > existing.lastLoginAt))) {
+          Object.assign(existing, {
+            ...existing,
+            status: extRank >= existingRank ? eu.status : existing.status,
+            permittedAt: eu.permittedAt || existing.permittedAt,
+            lastLoginAt: eu.lastLoginAt || existing.lastLoginAt,
+            email: existing.email || eu.email || "",
+            passwordHash: existing.passwordHash || eu.passwordHash || ""
+          });
+          changed = true;
+        }
+      }
+    }
+
+    const extCopies = Array.isArray(extVault.transactionCopies) ? extVault.transactionCopies : [];
+    const copyKeys = new Set(local.transactionCopies.map(c => c.copyId || `${c.eventType}:${c.invoiceNumber}`));
+    for (const ec of extCopies) {
+      const key = ec.copyId || `${ec.eventType}:${ec.invoiceNumber}`;
+      if (key && !copyKeys.has(key)) {
+        local.transactionCopies.push(ec);
+        copyKeys.add(key);
+        changed = true;
+      }
+    }
+    local.transactionCopies.sort((a, b) => new Date(b.copiedAt || 0) - new Date(a.copiedAt || 0));
+
+    const extLogs = Array.isArray(extVault.activityLog) ? extVault.activityLog : [];
+    const logIds = new Set((local.activityLog || []).map(a => a.id));
+    for (const ea of extLogs) {
+      if (ea && ea.id && !logIds.has(ea.id)) {
+        local.activityLog.push(ea);
+        logIds.add(ea.id);
+        changed = true;
+      }
+    }
+    local.activityLog.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
+    if (local.activityLog.length > 200) local.activityLog = local.activityLog.slice(0, 200);
+
+    if (changed) {
+      this.saveVault(local, { skipBroadcast: true, skipServerSync });
+      if (this.isDeveloper()) this.renderDeveloperConsole();
+    }
+    return changed;
   }
 
   ensureVault() {
@@ -107,7 +211,10 @@ class AuthManager {
 
   getSession() {
     try {
-      const raw = localStorage.getItem(this.SESSION_KEY);
+      if (localStorage.getItem(this.SESSION_KEY)) {
+        localStorage.removeItem(this.SESSION_KEY);
+      }
+      const raw = sessionStorage.getItem(this.SESSION_KEY);
       if (!raw) return null;
       const session = JSON.parse(raw);
       if (!session || !session.role) return null;
@@ -116,14 +223,14 @@ class AuthManager {
         const vault = this.getVault();
         const user = vault.users.find(u => u.uniqueId === session.id);
         if (!user || user.status !== "permitted") {
-          localStorage.removeItem(this.SESSION_KEY);
+          sessionStorage.removeItem(this.SESSION_KEY);
           return null;
         }
         session.name = user.name;
       } else if (session.role === "developer") {
         const vault = this.getVault();
         if (!vault.developer.isConfigured || (session.id || "").toUpperCase() !== (vault.developer.developerId || "").toUpperCase()) {
-          localStorage.removeItem(this.SESSION_KEY);
+          sessionStorage.removeItem(this.SESSION_KEY);
           return null;
         }
       }
@@ -134,11 +241,17 @@ class AuthManager {
   }
 
   setSession(session) {
-    localStorage.setItem(this.SESSION_KEY, JSON.stringify(session));
+    sessionStorage.setItem(this.SESSION_KEY, JSON.stringify(session));
+    localStorage.removeItem(this.SESSION_KEY);
     this.applyRoleBarrier();
   }
 
   logout() {
+    const curr = this.getSession();
+    if (curr && curr.role === "developer") {
+      this.logDeveloperActivity("DEVELOPER_LOGOUT", `Developer (${curr.id}) signed out of Developer Vault.`);
+    }
+    sessionStorage.removeItem(this.SESSION_KEY);
     localStorage.removeItem(this.SESSION_KEY);
     this.showAuthGate();
   }
@@ -265,6 +378,7 @@ class AuthManager {
     vault.developer.developerId = storedId;
     vault.developer.pendingUniqueId = null;
     vault.developer.pendingExpiresAt = 0;
+    this.logDeveloperActivity("DEVELOPER_LOGIN", `Developer signed in to Developer Vault (${storedId}).`, { developerId: storedId }, vault);
     this.saveVault(vault);
 
     this.setSession({
@@ -516,9 +630,15 @@ class AuthManager {
       permittedAt: null,
       lastLoginAt: null
     };
+    if (!Array.isArray(vault.developer.deletedUserIds)) vault.developer.deletedUserIds = [];
+    vault.developer.deletedUserIds = vault.developer.deletedUserIds.filter(id => id !== record.uniqueId);
     vault.users.unshift(record);
+    this.logDeveloperActivity("USER_REQUEST", `User ${record.name} (${record.email}) requested access (${record.uniqueId}).`, { uniqueId: record.uniqueId, email: record.email }, vault);
     this.saveVault(vault);
-    if (!skipRender && this.isDeveloper()) this.renderDeveloperConsole();
+    if (window.syncManager && typeof window.syncManager.pushUserToServer === "function") {
+      window.syncManager.pushUserToServer(record);
+    }
+    if (this.isDeveloper()) this.renderDeveloperConsole();
     return { ok: true, user: record };
   }
 
@@ -551,8 +671,14 @@ class AuthManager {
       permittedAt: new Date().toISOString(),
       lastLoginAt: null
     };
+    if (!Array.isArray(vault.developer.deletedUserIds)) vault.developer.deletedUserIds = [];
+    vault.developer.deletedUserIds = vault.developer.deletedUserIds.filter(id => id !== record.uniqueId);
     vault.users.unshift(record);
+    this.logDeveloperActivity("CREATE_USER", `Created & permitted user ${record.name} (${record.uniqueId}).`, { uniqueId: record.uniqueId, email: record.email }, vault);
     this.saveVault(vault);
+    if (window.syncManager && typeof window.syncManager.pushUserToServer === "function") {
+      window.syncManager.pushUserToServer(record);
+    }
     this.renderDeveloperConsole();
     return record;
   }
@@ -564,7 +690,16 @@ class AuthManager {
     if (!user) return false;
     user.status = status;
     if (status === "permitted") user.permittedAt = new Date().toISOString();
+    this.logDeveloperActivity(
+      status === "permitted" ? "PERMIT_USER" : "REVOKE_USER",
+      `${status === "permitted" ? "Permitted" : "Revoked"} user ${user.name} (${user.uniqueId}).`,
+      { uniqueId: user.uniqueId, status },
+      vault
+    );
     this.saveVault(vault);
+    if (window.syncManager && typeof window.syncManager.pushUserToServer === "function") {
+      window.syncManager.pushUserToServer(user);
+    }
     this.renderDeveloperConsole();
     return true;
   }
@@ -572,8 +707,23 @@ class AuthManager {
   deleteUser(uniqueId) {
     if (!this.requireDeveloper("deleting users")) return false;
     const vault = this.getVault();
+    const target = vault.users.find(u => u.uniqueId === uniqueId);
     vault.users = vault.users.filter(u => u.uniqueId !== uniqueId);
+    if (!Array.isArray(vault.developer.deletedUserIds)) vault.developer.deletedUserIds = [];
+    const upperId = String(uniqueId || "").toUpperCase();
+    if (upperId && !vault.developer.deletedUserIds.includes(upperId)) {
+      vault.developer.deletedUserIds.push(upperId);
+    }
+    this.logDeveloperActivity(
+      "DELETE_USER",
+      `Removed user ${target ? target.name + " " : ""}(${uniqueId}) from Developer Vault.`,
+      { uniqueId },
+      vault
+    );
     this.saveVault(vault);
+    if (window.syncManager && typeof window.syncManager.deleteUserFromServer === "function") {
+      window.syncManager.deleteUserFromServer(uniqueId);
+    }
     this.renderDeveloperConsole();
     return true;
   }
@@ -684,6 +834,101 @@ class AuthManager {
       }
     }
     return added;
+  }
+
+  syncExistingUsersToVault() {
+    const vault = this.getVault();
+    const deletedSet = new Set((vault.developer.deletedUserIds || []).map(id => String(id).toUpperCase()));
+    const userMap = new Map(vault.users.map(u => [(u.uniqueId || "").toUpperCase(), u]));
+    let changed = false;
+
+    const ensureActorUser = ({ uniqueId, role, name, email, seenAt }) => {
+      const uid = String(uniqueId || "").trim().toUpperCase();
+      if (!uid || uid === "SYSTEM" || uid === "DEV" || deletedSet.has(uid)) return;
+      const isUserRole = role === "user" || uid.startsWith("USR-");
+      if (!isUserRole) return;
+
+      const existing = userMap.get(uid);
+      if (!existing) {
+        const rec = {
+          id: "u-" + uid.toLowerCase(),
+          uniqueId: uid,
+          name: (name || uid).trim(),
+          email: (email || "").trim().toLowerCase(),
+          passwordHash: "",
+          status: "permitted",
+          notes: "Synced from existing transaction history",
+          createdAt: seenAt || new Date().toISOString(),
+          permittedAt: seenAt || new Date().toISOString(),
+          lastLoginAt: seenAt || null
+        };
+        vault.users.push(rec);
+        userMap.set(uid, rec);
+        changed = true;
+      } else {
+        if (!existing.email && email) {
+          existing.email = String(email).trim().toLowerCase();
+          changed = true;
+        }
+        if ((!existing.name || existing.name === existing.uniqueId) && name && name !== uid) {
+          existing.name = String(name).trim();
+          changed = true;
+        }
+        if (seenAt && (!existing.lastLoginAt || seenAt > existing.lastLoginAt)) {
+          existing.lastLoginAt = seenAt;
+          changed = true;
+        }
+      }
+    };
+
+    const storeTxns = window.appStore ? (window.appStore.getTransactions() || []) : [];
+    for (const t of storeTxns) {
+      if (t.createdBy) {
+        ensureActorUser({
+          uniqueId: t.createdBy.id,
+          role: t.createdBy.role,
+          name: t.createdBy.name,
+          email: t.createdBy.email,
+          seenAt: t.timestamp
+        });
+      }
+      if (t.refundedBy) {
+        ensureActorUser({
+          uniqueId: t.refundedBy.id,
+          role: t.refundedBy.role,
+          name: t.refundedBy.name,
+          email: t.refundedBy.email,
+          seenAt: t.refundedAt || t.timestamp
+        });
+      }
+    }
+
+    for (const c of (vault.transactionCopies || [])) {
+      ensureActorUser({
+        uniqueId: c.actorId,
+        role: c.actorRole,
+        name: c.actorName,
+        email: c.actorEmail,
+        seenAt: c.copiedAt
+      });
+    }
+
+    for (const a of (vault.activityLog || [])) {
+      if (a.meta && a.meta.uniqueId && (a.action === "USER_REQUEST" || a.action === "CREATE_USER" || a.action === "PERMIT_USER")) {
+        ensureActorUser({
+          uniqueId: a.meta.uniqueId,
+          role: "user",
+          name: a.meta.uniqueId,
+          email: a.meta.email || "",
+          seenAt: a.timestamp
+        });
+      }
+    }
+
+    if (changed) {
+      this.saveVault(vault, { skipBroadcast: true, skipServerSync: true });
+    }
+    return changed;
   }
 
   importUserTransactionsJSON(rawJson) {
@@ -1033,21 +1278,41 @@ class AuthManager {
       if (window.notifications) window.notifications.info("Signed Out", "Session closed.");
     });
 
-    // Developer Vault Toolbar Actions
+    // Developer Vault Toolbar Actions & Inline User Permit
+    const formQuickUser = document.getElementById("form-dev-create-user");
+    formQuickUser?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const user = await this.createAndPermitUser({
+        name: document.getElementById("dev-new-user-name")?.value || "",
+        email: document.getElementById("dev-new-user-email")?.value || "",
+        password: document.getElementById("dev-new-user-passcode")?.value || ""
+      });
+      if (user) {
+        formQuickUser.reset();
+        if (window.notifications) window.notifications.success("User Permitted", `Issued Unique ID ${user.uniqueId} for ${user.name}.`);
+      }
+    });
+
     document.getElementById("btn-dev-export-vault")?.addEventListener("click", () => {
       if (!this.requireDeveloper("exporting Master Developer Vault")) return;
+      this.logDeveloperActivity("EXPORT_VAULT", "Exported complete Developer Vault JSON backup.");
       this.downloadJSON(`ApexFlow_Developer_Vault_${new Date().toISOString().slice(0, 10)}.json`, {
         ...this.getVault(),
         salesData: window.appStore ? window.appStore.getTransactions() : []
       });
+      this.renderDeveloperConsole();
       if (window.notifications) window.notifications.success("Vault Exported", "Developer Vault JSON (users, transactions & sales data) downloaded.");
     });
-    document.getElementById("btn-dev-sync-txns")?.addEventListener("click", () => {
+    document.getElementById("btn-dev-sync-txns")?.addEventListener("click", async () => {
       if (!this.requireDeveloper("syncing user transactions")) return;
       const added = this.syncStoreTransactionsToVault();
+      if (window.syncManager && typeof window.syncManager.syncNow === "function" && navigator.onLine) {
+        await window.syncManager.syncNow();
+      }
+      this.logDeveloperActivity("SYNC_DATA", `Synced Developer Vault (${added} store transaction(s) archived).`, { added });
       this.renderDeveloperConsole();
       if (window.notifications) {
-        window.notifications.success("Vault Synced", added > 0 ? `Archived ${added} transaction(s) into Developer Vault.` : "Developer Vault is already up to date.");
+        window.notifications.success("Vault Synced", added > 0 ? `Archived ${added} transaction(s) into Developer Vault.` : "Developer Vault is connected and up to date.");
       }
     });
     const btnDevImport = document.getElementById("btn-dev-import-user-txns");
@@ -1060,8 +1325,10 @@ class AuthManager {
       reader.onload = (ev) => {
         const res = this.importUserTransactionsJSON(ev.target.result);
         if (res.ok) {
-          if (window.notifications) window.notifications.success("User Transactions Imported", `Merged ${res.count} new record(s) into Developer Storage.`);
+          this.logDeveloperActivity("IMPORT_USER_JSON", `Imported ${res.count} user transaction record(s) from ${file.name}.`, { count: res.count });
+          if (window.notifications) window.notifications.success("User Transactions Imported", `Merged ${res.count} new record(s) into Developer Vault.`);
           if (window.analyticsManager) window.analyticsManager.render();
+          this.renderDeveloperConsole();
         } else {
           if (window.notifications) window.notifications.danger("Import Failed", res.error);
         }
@@ -1069,7 +1336,20 @@ class AuthManager {
       };
       reader.readAsText(file);
     });
-    document.getElementById("dev-txn-search")?.addEventListener("input", () => this.renderDeveloperConsole());
+    const searchInput = document.getElementById("dev-txn-search");
+    searchInput?.addEventListener("input", (e) => {
+      const v = this.getVault();
+      v.developer.lastSearchQuery = e.target.value || "";
+      this.saveVault(v, { skipBroadcast: true, skipServerSync: true });
+      this.renderDeveloperConsole();
+    });
+
+    if (this.vaultChannel) {
+      this.vaultChannel.onmessage = () => {
+        this.applyRoleBarrier();
+        if (this.isDeveloper()) this.renderDeveloperConsole();
+      };
+    }
 
     this.applyRoleBarrier();
     this.renderAuthGateState();
@@ -1087,6 +1367,7 @@ class AuthManager {
   renderDeveloperConsole() {
     if (!this.isDeveloper()) return;
     this.syncStoreTransactionsToVault();
+    this.syncExistingUsersToVault();
     const vault = this.getVault();
     const cur = window.appStore ? window.appStore.getSettings().currency : "₹";
     const salesTxns = window.appStore ? (window.appStore.getTransactions() || []) : [];
@@ -1109,27 +1390,49 @@ class AuthManager {
       pendingBadge.style.display = pendingCount > 0 ? "inline-flex" : "none";
     }
 
-    const searchQ = (document.getElementById("dev-txn-search")?.value || "").trim().toLowerCase();
+    const pendingAlert = document.getElementById("dev-pending-alert");
+    if (pendingAlert) {
+      if (pendingCount > 0) {
+        pendingAlert.innerHTML = `<strong>${pendingCount} Pending User Request${pendingCount !== 1 ? "s" : ""}:</strong> Review and click <strong>Permit</strong> in the User table below to grant access.`;
+        pendingAlert.classList.add("visible");
+      } else {
+        pendingAlert.classList.remove("visible");
+      }
+    }
+
+    const searchInp = document.getElementById("dev-txn-search");
+    if (searchInp && searchInp.value === "" && vault.developer.lastSearchQuery && document.activeElement !== searchInp) {
+      searchInp.value = vault.developer.lastSearchQuery;
+    }
+    const searchQ = (searchInp?.value || "").trim().toLowerCase();
 
     // Build per-user sales stats from Sales Data
     const userStatsMap = {};
     salesTxns.forEach(t => {
       const uid = ((t.createdBy && t.createdBy.id) || "").toUpperCase();
       if (!uid) return;
-      if (!userStatsMap[uid]) userStatsMap[uid] = { orders: 0, refunded: 0, salesTotal: 0, profitTotal: 0 };
+      if (!userStatsMap[uid]) {
+        userStatsMap[uid] = { orders: 0, refunded: 0, itemsSold: 0, salesTotal: 0, profitTotal: 0, lastTxnAt: null };
+      }
+      if (!userStatsMap[uid].lastTxnAt || new Date(t.timestamp) > new Date(userStatsMap[uid].lastTxnAt)) {
+        userStatsMap[uid].lastTxnAt = t.timestamp;
+      }
       if (t.status === "Refunded") {
         userStatsMap[uid].refunded += 1;
       } else {
         userStatsMap[uid].orders += 1;
         userStatsMap[uid].salesTotal += Number(t.grandTotal || 0);
         userStatsMap[uid].profitTotal += Number(t.netProfit || 0);
+        const qtySum = Array.isArray(t.items) ? t.items.reduce((acc, it) => acc + Number(it.quantity || 0), 0) : 0;
+        userStatsMap[uid].itemsSold += qtySum;
       }
     });
 
-    // 1. Every User Details Table
+    // 1. Every User Details Table (pending requests sorted first)
     const usersBody = document.getElementById("dev-users-table-body");
     if (usersBody) {
-      let usersList = vault.users;
+      const rank = { pending: 0, permitted: 1, revoked: 2 };
+      let usersList = [...vault.users].sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9));
       if (searchQ) {
         usersList = usersList.filter(u =>
           (u.uniqueId || "").toLowerCase().includes(searchQ) ||
@@ -1146,13 +1449,16 @@ class AuthManager {
           const badgeCls = u.status === "permitted" ? "badge-success" : u.status === "pending" ? "badge-warning" : "badge-danger";
           const lastLogin = u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : "Never";
           const created = u.createdAt ? new Date(u.createdAt).toLocaleDateString() : "-";
-          const stats = userStatsMap[(u.uniqueId || "").toUpperCase()] || { orders: 0, refunded: 0, salesTotal: 0, profitTotal: 0 };
+          const permitted = u.permittedAt ? new Date(u.permittedAt).toLocaleDateString() : "Not yet";
+          const hasPassword = !!(u.passwordHash || u.passcode);
+          const stats = userStatsMap[(u.uniqueId || "").toUpperCase()] || { orders: 0, refunded: 0, itemsSold: 0, salesTotal: 0, profitTotal: 0, lastTxnAt: null };
           const safeId = this.escapeHtml(u.uniqueId);
           return `
             <tr>
               <td>
                 <span class="code-id-pill">${safeId}</span>
                 <button type="button" class="btn btn-secondary btn-sm" style="padding:2px 6px;margin-left:4px;font-size:0.7rem;" onclick="authManager.copyText('${safeId}', 'Unique ID copied!')">Copy</button>
+                <div style="font-size:0.68rem;color:var(--text-muted);margin-top:3px;">${hasPassword ? "Password Set" : "Password Pending"}</div>
               </td>
               <td>
                 <strong>${this.escapeHtml(u.name)}</strong>
@@ -1161,17 +1467,19 @@ class AuthManager {
               </td>
               <td>
                 <span class="badge ${badgeCls}">${this.escapeHtml(u.status)}</span>
-                <div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;">Last: ${lastLogin}</div>
-                <div style="font-size:0.7rem;color:var(--text-muted);">Created: ${created}</div>
+                <div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;">Last Login: ${lastLogin}</div>
+                <div style="font-size:0.7rem;color:var(--text-muted);">Created: ${created} • Permitted: ${permitted}</div>
               </td>
               <td>
                 <div style="font-weight:600;font-size:0.8rem;color:var(--accent-secondary);">${cur}${stats.salesTotal.toFixed(2)}</div>
-                <div style="font-size:0.72rem;color:var(--text-muted);">${stats.orders} sale(s)${stats.refunded ? ` • ${stats.refunded} refund` : ""}</div>
+                <div style="font-size:0.72rem;color:var(--text-muted);">${stats.orders} sale(s) • ${stats.itemsSold} item(s)${stats.refunded ? ` • ${stats.refunded} refund` : ""}</div>
+                <div style="font-size:0.7rem;color:var(--accent-success);">Profit: ${cur}${stats.profitTotal.toFixed(2)}</div>
               </td>
               <td>
                 <div style="display:flex;gap:0.35rem;flex-wrap:wrap;">
                   ${u.status !== "permitted" ? `<button class="btn btn-success btn-sm" onclick="authManager.setUserStatus('${safeId}','permitted')">Permit</button>` : ""}
                   ${u.status === "permitted" ? `<button class="btn btn-warning btn-sm" onclick="authManager.setUserStatus('${safeId}','revoked')">Revoke</button>` : ""}
+                  <button class="btn btn-secondary btn-sm" onclick="authManager.viewUserDetailsJSON('${safeId}')">Details</button>
                   <button class="btn btn-outline-danger btn-sm" onclick="authManager.deleteUser('${safeId}')">Delete</button>
                 </div>
               </td>
@@ -1302,6 +1610,31 @@ class AuthManager {
         }).join("");
       }
     }
+
+    // 4. Saved Developer Activities & Audit Log Table
+    const actBody = document.getElementById("dev-activity-table-body");
+    if (actBody) {
+      let logs = Array.isArray(vault.activityLog) ? vault.activityLog : [];
+      if (searchQ) {
+        logs = logs.filter(a =>
+          (a.action || "").toLowerCase().includes(searchQ) ||
+          (a.summary || "").toLowerCase().includes(searchQ) ||
+          (a.developerId || "").toLowerCase().includes(searchQ)
+        );
+      }
+      if (logs.length === 0) {
+        actBody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:1.5rem;color:var(--text-muted);">No Developer activities recorded yet.</td></tr>`;
+      } else {
+        actBody.innerHTML = logs.slice(0, 60).map(a => `
+          <tr>
+            <td style="font-size:0.74rem;color:var(--text-muted);">${new Date(a.timestamp).toLocaleString()}</td>
+            <td><span class="badge badge-secondary">${this.escapeHtml(a.action)}</span></td>
+            <td style="font-family:var(--font-mono);font-size:0.74rem;">${this.escapeHtml(a.developerId || "-")}</td>
+            <td style="font-size:0.78rem;color:var(--text-primary);">${this.escapeHtml(a.summary)}</td>
+          </tr>
+        `).join("");
+      }
+    }
   }
 
   copyText(text, toastMsg = "Copied to clipboard") {
@@ -1329,6 +1662,48 @@ class AuthManager {
     if (!this.requireDeveloper("viewing Developer Vault copies")) return;
     const copy = this.getVault().transactionCopies.find(c => c.copyId === copyId);
     if (copy) this.openJsonViewer(`Transaction Copy: ${copy.invoiceNumber}`, JSON.stringify(copy, null, 2), `${copy.invoiceNumber}_copy.json`);
+  }
+
+  viewUserDetailsJSON(uniqueId) {
+    if (!this.requireDeveloper("viewing complete user details")) return;
+    const vault = this.getVault();
+    const upperId = String(uniqueId || "").toUpperCase();
+    const user = vault.users.find(u => (u.uniqueId || "").toUpperCase() === upperId);
+    if (!user) return;
+    const userCopies = vault.transactionCopies.filter(c => (c.actorId || "").toUpperCase() === upperId);
+    const salesTxns = window.appStore
+      ? window.appStore.getTransactions().filter(t => ((t.createdBy && t.createdBy.id) || "").toUpperCase() === upperId)
+      : [];
+    const userActivities = (vault.activityLog || []).filter(a => a.meta && String(a.meta.uniqueId || "").toUpperCase() === upperId);
+    const fullRecord = {
+      userProfile: {
+        id: user.id,
+        uniqueId: user.uniqueId,
+        name: user.name,
+        email: user.email || "",
+        status: user.status,
+        hasPassword: !!(user.passwordHash || user.passcode),
+        notes: user.notes || "",
+        createdAt: user.createdAt,
+        permittedAt: user.permittedAt,
+        lastLoginAt: user.lastLoginAt
+      },
+      summary: {
+        totalSalesOrders: salesTxns.filter(t => t.status !== "Refunded").length,
+        refundedOrders: salesTxns.filter(t => t.status === "Refunded").length,
+        totalSalesRevenue: Number(salesTxns.filter(t => t.status !== "Refunded").reduce((s, t) => s + Number(t.grandTotal || 0), 0).toFixed(2)),
+        totalNetProfit: Number(salesTxns.filter(t => t.status !== "Refunded").reduce((s, t) => s + Number(t.netProfit || 0), 0).toFixed(2)),
+        archivedTransactionCopies: userCopies.length
+      },
+      salesData: salesTxns,
+      transactionCopies: userCopies,
+      activityHistory: userActivities
+    };
+    this.openJsonViewer(
+      `User Vault Details: ${user.name} (${user.uniqueId})`,
+      JSON.stringify(fullRecord, null, 2),
+      `User_${user.uniqueId}_details.json`
+    );
   }
 
   downloadCopyJSON(copyId) {

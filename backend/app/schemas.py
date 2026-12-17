@@ -93,3 +93,52 @@ class StockMovementSyncResponse(BaseModel):
 
     results: list[SyncItemResult]
     server_time: datetime
+
+
+class VaultUserSchema(BaseModel):
+    """Developer Vault user or pending access request record."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    uniqueId: str
+    name: str
+    email: Optional[str] = ""
+    passwordHash: Optional[str] = ""
+    status: Literal["pending", "permitted", "revoked"] = "pending"
+    notes: Optional[str] = ""
+    createdAt: Optional[str] = None
+    permittedAt: Optional[str] = None
+    lastLoginAt: Optional[str] = None
+
+
+class VaultActivitySchema(BaseModel):
+    """Saved Developer activity / audit log entry."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    timestamp: str
+    developerId: Optional[str] = ""
+    action: str
+    summary: str
+    meta: dict = Field(default_factory=dict)
+
+
+class DeveloperVaultSyncRequest(BaseModel):
+    """Full Developer Vault sync payload."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    users: list[VaultUserSchema] = Field(default_factory=list)
+    transactionCopies: list[dict] = Field(default_factory=list)
+    activityLog: list[VaultActivitySchema] = Field(default_factory=list)
+
+
+class DeveloperVaultSyncResponse(BaseModel):
+    """Merged authoritative Developer Vault state."""
+
+    users: list[dict]
+    transactionCopies: list[dict]
+    activityLog: list[dict]
+    server_time: datetime

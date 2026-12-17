@@ -8,7 +8,12 @@ document.addEventListener("DOMContentLoaded", () => {
     window.authManager.initAuthUI();
   }
   if (window.syncManager) {
-    window.syncManager.init();
+    window.syncManager.init().then(() => {
+      refreshAllViews();
+      if (window.authManager && window.authManager.isDeveloper()) {
+        switchView("developer");
+      }
+    });
   }
 
   // 1. Initialize Components

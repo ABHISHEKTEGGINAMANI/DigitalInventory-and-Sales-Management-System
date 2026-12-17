@@ -17,6 +17,11 @@ class OfflineSyncManager {
         products: "sku, name, stock_quantity, updated_at",
         pending_sync: "client_event_id, sku, movement_type, quantity_delta, reason, timestamp, status"
       });
+      this.db.version(2).stores({
+        products: "sku, name, stock_quantity, updated_at",
+        pending_sync: "client_event_id, sku, movement_type, quantity_delta, reason, timestamp, status",
+        dev_vault: "key"
+      });
     } else {
       console.warn("Dexie.js is not loaded; IndexedDB offline queue unavailable.");
     }
@@ -53,6 +58,7 @@ class OfflineSyncManager {
 
   async init() {
     this.bindUI();
+    await this.restoreVaultFromIndexedDB();
     await this.hydrateLocalProductsFromStore();
     await this.refreshSyncStatusUI();
 
@@ -67,6 +73,79 @@ class OfflineSyncManager {
 
     if (navigator.onLine) {
       await this.syncNow();
+    }
+  }
+
+  async saveVaultToIndexedDB(vault) {
+    if (!this.db || !this.db.dev_vault || !vault) return;
+    try {
+      await this.db.dev_vault.put({
+        key: "main",
+        vault,
+        updated_at: new Date().toISOString()
+      });
+    } catch (e) {
+      // Non-fatal IndexedDB mirror fallback
+    }
+  }
+
+  async restoreVaultFromIndexedDB() {
+    if (!this.db || !this.db.dev_vault || !window.authManager) return;
+    try {
+      const rec = await this.db.dev_vault.get("main");
+      if (rec && rec.vault) {
+        window.authManager.mergeExternalVault(rec.vault);
+      }
+    } catch (e) {
+      // Non-fatal
+    }
+  }
+
+  async pushUserToServer(userRecord) {
+    if (!navigator.onLine || !userRecord) return false;
+    try {
+      const res = await fetch(`${this.getApiBaseUrl()}/developer-vault/users`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(userRecord)
+      });
+      return res.ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async deleteUserFromServer(uniqueId) {
+    if (!navigator.onLine || !uniqueId) return false;
+    try {
+      const res = await fetch(`${this.getApiBaseUrl()}/developer-vault/users/${encodeURIComponent(uniqueId)}`, {
+        method: "DELETE"
+      });
+      return res.ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async syncDeveloperVault() {
+    if (!navigator.onLine || !window.authManager) return false;
+    try {
+      const localVault = window.authManager.getVault();
+      const res = await fetch(`${this.getApiBaseUrl()}/developer-vault/sync`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          users: localVault.users || [],
+          transactionCopies: localVault.transactionCopies || [],
+          activityLog: localVault.activityLog || []
+        })
+      });
+      if (!res.ok) return false;
+      const serverVault = await res.json();
+      window.authManager.mergeExternalVault(serverVault, { skipServerSync: true });
+      return true;
+    } catch (e) {
+      return false;
     }
   }
 
@@ -287,6 +366,9 @@ class OfflineSyncManager {
       if (pullData.server_time) {
         this.setLastSyncTime(pullData.server_time);
       }
+
+      // 3. Connect & sync Developer Vault (user requests, permissions, transactions, activity logs)
+      await this.syncDeveloperVault();
 
       this.serverReachable = true;
 

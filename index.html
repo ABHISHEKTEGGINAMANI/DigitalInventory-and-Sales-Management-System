@@ -1299,10 +1299,21 @@
               </div>
             </div>
 
+            <!-- Pending Requests Notification -->
+            <div class="auth-warning-box" id="dev-pending-alert"></div>
+
             <!-- 1. Every User Details -->
             <div style="margin-bottom:1.75rem;">
-              <div style="font-family:var(--font-display); font-size:0.95rem; font-weight:700; margin-bottom:0.65rem;">
-                Every User Details &amp; Access
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
+                <div style="font-family:var(--font-display); font-size:0.95rem; font-weight:700;">
+                  Every User Details &amp; Access
+                </div>
+                <form id="form-dev-create-user" style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center;">
+                  <input type="text" class="form-control" id="dev-new-user-name" placeholder="Full Name *" style="width:140px; height:32px; font-size:0.78rem;" required>
+                  <input type="email" class="form-control" id="dev-new-user-email" placeholder="User Email" style="width:165px; height:32px; font-size:0.78rem;">
+                  <input type="password" class="form-control" id="dev-new-user-passcode" placeholder="Password (opt)" style="width:125px; height:32px; font-size:0.78rem;">
+                  <button type="submit" class="btn btn-primary btn-sm">+ Add &amp; Permit User</button>
+                </form>
               </div>
               <div class="table-responsive">
                 <table class="data-table">
@@ -1360,6 +1371,26 @@
                     </tr>
                   </thead>
                   <tbody id="dev-sales-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 4. Saved Developer Activities & Audit Log -->
+            <div style="margin-top:1.75rem;">
+              <div style="font-family:var(--font-display); font-size:0.95rem; font-weight:700; margin-bottom:0.65rem;">
+                Saved Developer Activities &amp; Audit Log
+              </div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Action</th>
+                      <th>Developer ID</th>
+                      <th>Activity Details</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dev-activity-table-body"></tbody>
                 </table>
               </div>
             </div>

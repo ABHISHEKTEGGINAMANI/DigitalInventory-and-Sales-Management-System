@@ -24,3 +24,46 @@ CREATE INDEX IF NOT EXISTS idx_stock_movements_product_id
 
 CREATE INDEX IF NOT EXISTS idx_stock_movements_created_at
   ON stock_movements (created_at);
+
+-- Connected Developer Vault tables (users/requests, transaction copies, activity audit log)
+CREATE TABLE IF NOT EXISTS vault_users (
+  unique_id VARCHAR(64) PRIMARY KEY,
+  internal_id VARCHAR(100) NOT NULL,
+  name VARCHAR(160) NOT NULL,
+  email VARCHAR(200) DEFAULT '',
+  password_hash VARCHAR(128) DEFAULT '',
+  status VARCHAR(24) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'permitted', 'revoked')),
+  notes VARCHAR(300) DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  permitted_at TIMESTAMPTZ NULL,
+  last_login_at TIMESTAMPTZ NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS vault_transaction_copies (
+  copy_id VARCHAR(100) PRIMARY KEY,
+  event_type VARCHAR(24) NOT NULL,
+  actor_role VARCHAR(24) NOT NULL DEFAULT 'system',
+  actor_id VARCHAR(64) NOT NULL DEFAULT 'SYSTEM',
+  actor_name VARCHAR(160) NOT NULL DEFAULT 'System',
+  actor_email VARCHAR(200) DEFAULT '',
+  invoice_number VARCHAR(64) NOT NULL,
+  grand_total NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  payload JSONB NOT NULL,
+  copied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS developer_activity_log (
+  activity_id VARCHAR(100) PRIMARY KEY,
+  developer_id VARCHAR(64) NOT NULL DEFAULT '',
+  action VARCHAR(64) NOT NULL,
+  summary TEXT NOT NULL,
+  meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_vault_users_status
+  ON vault_users (status);
+
+CREATE INDEX IF NOT EXISTS idx_dev_activity_created_at
+  ON developer_activity_log (created_at DESC);

@@ -576,6 +576,9 @@ class Store {
       if (window.authManager && typeof window.authManager.syncStoreTransactionsToVault === "function") {
         window.authManager.syncStoreTransactionsToVault();
       }
+      if (window.authManager && typeof window.authManager.syncExistingUsersToVault === "function") {
+        window.authManager.syncExistingUsersToVault();
+      }
       this.emit("store:reset", null);
       return true;
     } catch (e) {
