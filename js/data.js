@@ -13,7 +13,8 @@ const DEFAULT_SETTINGS = {
   taxRate: 8.5, // 8.5%
   lowStockThresholdDefault: 8,
   soundAlerts: true,
-  autoPrintReceipt: false,
+  autoPrintReceipt: true,
+  autoPrintConfigured: true,
   theme: "dark"
 };
 

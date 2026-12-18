@@ -1,0 +1,16 @@
+{
+  "name": "digital-inventory-and-sales-management-system",
+  "version": "1.6.0",
+  "private": true,
+  "description": "ApexFlow Smart Inventory, POS Billing, Offline-First Sync & Sales Analytics Web App",
+  "main": "api/cloud-sync.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "dev": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/serve.ps1",
+    "start": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/serve.ps1",
+    "backend": "uvicorn backend.app.main:app --reload --port 8000",
+    "build": "echo Static HTML/CSS/JS site - no build step required"
+  }
+}

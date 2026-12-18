@@ -481,22 +481,25 @@ class POSTerminal {
         }, 500);
       }
 
-      // Show Receipt Modal
-      this.showReceiptModal(sale, this.cashTendered);
+      const paidCash = this.cashTendered;
 
-      // Reset cart
+      // Reset cart cleanly before opening receipt & direct print dialog
       this.cart = [];
       if (this.customerInput) this.customerInput.value = "";
       if (this.tenderInput) this.tenderInput.value = "";
       this.cashTendered = 0;
       this.renderCart();
 
+      // Show Receipt Modal & directly trigger print when enabled
+      const settings = window.appStore.getSettings();
+      this.showReceiptModal(sale, paidCash, { autoPrint: settings.autoPrintReceipt !== false });
+
     } catch (err) {
       window.notifications.danger("Checkout Failed", err.message);
     }
   }
 
-  showReceiptModal(sale, tendered) {
+  showReceiptModal(sale, tendered, { autoPrint = false } = {}) {
     const modal = document.getElementById("modal-receipt");
     const container = document.getElementById("receipt-preview-content");
     if (!modal || !container) return;
@@ -509,10 +512,10 @@ class POSTerminal {
       <div class="printable-receipt">
         <div class="receipt-header">
           <div class="receipt-title">${settings.storeName}</div>
-          <div style="font-size: 11px; margin-top: 2px;">${settings.tagline}</div>
-          <div style="font-size: 10px; margin-top: 2px;">${settings.address}</div>
-          <div style="font-size: 10px;">Tel: ${settings.phone}</div>
-          <div style="font-size: 10px;">Tax ID: ${settings.taxId}</div>
+          ${settings.tagline ? `<div style="font-size: 11px; margin-top: 2px;">${settings.tagline}</div>` : ""}
+          ${settings.address ? `<div style="font-size: 10px; margin-top: 2px;">${settings.address}</div>` : ""}
+          ${settings.phone ? `<div style="font-size: 10px;">Tel: ${settings.phone}</div>` : ""}
+          ${settings.taxId ? `<div style="font-size: 10px;">Tax ID: ${settings.taxId}</div>` : ""}
         </div>
 
         <div style="margin: 8px 0; font-size: 11px;">
@@ -584,14 +587,12 @@ class POSTerminal {
 
     modal.classList.add("active");
 
-    if (settings.autoPrintReceipt) {
-      setTimeout(() => {
-        if (window.printCurrentReceipt) {
-          window.printCurrentReceipt();
-        } else {
-          window.print();
-        }
-      }, 350);
+    if (autoPrint) {
+      if (typeof window.printCurrentReceipt === "function") {
+        window.printCurrentReceipt();
+      } else {
+        window.print();
+      }
     }
   }
 

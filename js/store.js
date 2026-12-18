@@ -62,7 +62,14 @@ class Store {
   getSettings() {
     try {
       const data = localStorage.getItem(this.STORAGE_KEYS.SETTINGS);
-      return data ? { ...DEFAULT_SETTINGS, ...JSON.parse(data) } : DEFAULT_SETTINGS;
+      if (!data) return DEFAULT_SETTINGS;
+      const parsed = JSON.parse(data);
+      const merged = { ...DEFAULT_SETTINGS, ...parsed };
+      // Upgrade legacy default (autoPrintReceipt: false before Settings toggle existed)
+      if (!parsed.autoPrintConfigured) {
+        merged.autoPrintReceipt = true;
+      }
+      return merged;
     } catch (e) {
       return DEFAULT_SETTINGS;
     }

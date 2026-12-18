@@ -36,6 +36,7 @@
   #modal-product,
   #modal-stock-in,
   #modal-custom-item,
+  #apex-print-frame,
   .modal-overlay:not(#modal-receipt),
   #modal-receipt .modal-header,
   #modal-receipt .modal-footer,

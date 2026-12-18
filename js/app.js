@@ -185,6 +185,8 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("set-tax-rate").value = s.taxRate || 8.5;
     document.getElementById("set-reorder-threshold").value = s.lowStockThresholdDefault || 8;
     document.getElementById("set-sound-alerts").checked = s.soundAlerts !== false;
+    const autoPrintToggle = document.getElementById("set-auto-print-receipt");
+    if (autoPrintToggle) autoPrintToggle.checked = s.autoPrintReceipt !== false;
 
     formSettings.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -198,7 +200,9 @@ document.addEventListener("DOMContentLoaded", () => {
         currency: document.getElementById("set-currency").value,
         taxRate: parseFloat(document.getElementById("set-tax-rate").value) || 0,
         lowStockThresholdDefault: parseInt(document.getElementById("set-reorder-threshold").value, 10) || 5,
-        soundAlerts: document.getElementById("set-sound-alerts").checked
+        soundAlerts: document.getElementById("set-sound-alerts").checked,
+        autoPrintReceipt: document.getElementById("set-auto-print-receipt")?.checked !== false,
+        autoPrintConfigured: true
       };
 
       window.appStore.updateSettings(updated);
@@ -268,7 +272,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // Dedicated Print Receipt Engine
+  // Dedicated Print Receipt Engine (synchronous direct print via css/print.css)
   window.printCurrentReceipt = function () {
     const receiptContainer = document.getElementById("receipt-preview-content");
     if (!receiptContainer || !receiptContainer.innerHTML.trim()) {
@@ -282,121 +286,19 @@ document.addEventListener("DOMContentLoaded", () => {
     // Close any other modals
     document.querySelectorAll(".modal-overlay:not(#modal-receipt)").forEach(m => m.classList.remove("active"));
 
-    // Create or reuse hidden isolated printing iframe for clean thermal/bill printing
-    let printFrame = document.getElementById("apex-print-frame");
-    if (!printFrame) {
-      printFrame = document.createElement("iframe");
-      printFrame.id = "apex-print-frame";
-      printFrame.style.position = "fixed";
-      printFrame.style.right = "0";
-      printFrame.style.bottom = "0";
-      printFrame.style.width = "0";
-      printFrame.style.height = "0";
-      printFrame.style.border = "0";
-      printFrame.style.visibility = "hidden";
-      document.body.appendChild(printFrame);
-    }
+    // Remove any legacy hidden iframe so print uses the visible receipt cleanly
+    const staleFrame = document.getElementById("apex-print-frame");
+    if (staleFrame) staleFrame.remove();
 
+    // Flush DOM layout so the active receipt is immediately ready for browser print
+    void receiptContainer.offsetHeight;
+
+    const prevTitle = document.title;
     try {
-      const doc = printFrame.contentWindow.document;
-      doc.open();
-      doc.write(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta charset="utf-8">
-          <title>Customer Receipt</title>
-          <style>
-            @page {
-              margin: 4mm;
-              size: auto;
-            }
-            body {
-              margin: 0;
-              padding: 0;
-              background: #ffffff;
-              color: #000000;
-              font-family: 'JetBrains Mono', 'Courier New', Courier, monospace;
-              -webkit-print-color-adjust: exact;
-              print-color-adjust: exact;
-            }
-            .printable-receipt {
-              width: 80mm;
-              max-width: 320px;
-              margin: 0 auto;
-              padding: 6mm 4mm;
-              font-size: 11px;
-              line-height: 1.4;
-              color: #000000;
-              box-sizing: border-box;
-            }
-            .receipt-header {
-              text-align: center;
-              border-bottom: 1px dashed #000;
-              padding-bottom: 8px;
-              margin-bottom: 8px;
-            }
-            .receipt-title {
-              font-size: 15px;
-              font-weight: 800;
-              text-transform: uppercase;
-              letter-spacing: 0.04em;
-            }
-            .receipt-table {
-              width: 100%;
-              border-collapse: collapse;
-              margin: 8px 0;
-            }
-            .receipt-table th {
-              border-bottom: 1px solid #000;
-              text-align: left;
-              font-size: 10px;
-              padding: 4px 0;
-            }
-            .receipt-table td {
-              padding: 4px 0;
-              font-size: 11px;
-              vertical-align: top;
-            }
-            .receipt-totals {
-              border-top: 1px dashed #000;
-              padding-top: 6px;
-              margin-top: 6px;
-            }
-            .receipt-line {
-              display: flex;
-              justify-content: space-between;
-              margin-bottom: 3px;
-            }
-            .receipt-line.bold {
-              font-weight: 800;
-              font-size: 13px;
-              border-top: 1px solid #000;
-              padding-top: 5px;
-              margin-top: 5px;
-            }
-            .receipt-footer {
-              text-align: center;
-              margin-top: 12px;
-              font-size: 10px;
-              border-top: 1px dashed #000;
-              padding-top: 8px;
-            }
-          </style>
-        </head>
-        <body>
-          ${receiptContainer.innerHTML}
-        </body>
-        </html>
-      `);
-      doc.close();
-
-      setTimeout(() => {
-        printFrame.contentWindow.focus();
-        printFrame.contentWindow.print();
-      }, 200);
-    } catch (e) {
+      document.title = "Customer Receipt";
       window.print();
+    } finally {
+      document.title = prevTitle;
     }
   };
 
@@ -427,6 +329,15 @@ document.addEventListener("DOMContentLoaded", () => {
       closeMobileSidebar();
     }
     if (window.authManager && window.authManager.isDeveloper()) return;
+    // Ctrl + Enter -> Complete Sale & Direct Print on POS view
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      const posView = document.getElementById("view-pos");
+      if (posView && posView.classList.contains("active") && window.posTerminal) {
+        e.preventDefault();
+        window.posTerminal.handleCheckout();
+        return;
+      }
+    }
     // F1 -> POS
     if (e.key === "F1") {
       e.preventDefault();
