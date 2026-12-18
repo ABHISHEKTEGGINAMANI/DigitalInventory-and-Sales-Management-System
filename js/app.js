@@ -202,7 +202,8 @@ document.addEventListener("DOMContentLoaded", () => {
         lowStockThresholdDefault: parseInt(document.getElementById("set-reorder-threshold").value, 10) || 5,
         soundAlerts: document.getElementById("set-sound-alerts").checked,
         autoPrintReceipt: document.getElementById("set-auto-print-receipt")?.checked !== false,
-        autoPrintConfigured: true
+        autoPrintConfigured: true,
+        autoPrintExplicit: true
       };
 
       window.appStore.updateSettings(updated);
@@ -272,7 +273,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  // Dedicated Print Receipt Engine (synchronous direct print via css/print.css)
+  // Dedicated Print Receipt Engine (synchronous direct print via dedicated #apex-print-root)
   window.printCurrentReceipt = function () {
     const receiptContainer = document.getElementById("receipt-preview-content");
     if (!receiptContainer || !receiptContainer.innerHTML.trim()) {
@@ -281,28 +282,52 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const modalReceipt = document.getElementById("modal-receipt");
-    document.body.classList.add("is-printing-receipt");
+    document.body.classList.add("is-printing-receipt", "has-print-root");
     if (modalReceipt) modalReceipt.classList.add("active");
 
     // Close any other modals
     document.querySelectorAll(".modal-overlay:not(#modal-receipt)").forEach(m => m.classList.remove("active"));
 
-    // Remove any legacy hidden iframe so print uses the visible receipt cleanly
+    // Remove any legacy hidden iframe
     const staleFrame = document.getElementById("apex-print-frame");
     if (staleFrame) staleFrame.remove();
 
-    // Flush DOM layout immediately (without transition delay) before printing
+    // Populate clean top-level print root directly under <body>
+    let printRoot = document.getElementById("apex-print-root");
+    if (!printRoot) {
+      printRoot = document.createElement("div");
+      printRoot.id = "apex-print-root";
+      document.body.appendChild(printRoot);
+    }
+    printRoot.innerHTML = receiptContainer.innerHTML;
+
+    // Flush DOM layout immediately before invoking browser print
     if (modalReceipt) void modalReceipt.offsetHeight;
-    void receiptContainer.offsetHeight;
+    void printRoot.offsetHeight;
 
     const prevTitle = document.title;
-    try {
-      document.title = "Customer Receipt";
-      window.print();
-    } finally {
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
       document.title = prevTitle;
-      document.body.classList.remove("is-printing-receipt");
+      document.body.classList.remove("is-printing-receipt", "has-print-root");
+      const root = document.getElementById("apex-print-root");
+      if (root) root.innerHTML = "";
+    };
+
+    window.addEventListener("afterprint", cleanup, { once: true });
+    document.title = "Customer Receipt";
+    try {
+      window.print();
+    } catch (err) {
+      cleanup();
+      if (window.notifications) {
+        window.notifications.danger("Print Failed", err.message || "Browser print dialog could not be opened.");
+      }
+      return;
     }
+    setTimeout(cleanup, 3000);
   };
 
   // Print Receipt Button in modal

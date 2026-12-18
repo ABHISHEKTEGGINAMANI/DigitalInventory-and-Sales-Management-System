@@ -502,27 +502,37 @@ class POSTerminal {
   showReceiptModal(sale, tendered, { autoPrint = false } = {}) {
     const modal = document.getElementById("modal-receipt");
     const container = document.getElementById("receipt-preview-content");
-    if (!modal || !container) return;
+    if (!modal || !container || !sale) return;
 
     const settings = window.appStore.getSettings();
-    const currency = settings.currency;
-    const change = Math.max(0, (tendered || sale.grandTotal) - sale.grandTotal);
+    const currency = settings.currency || "₹";
+    const esc = (v) => String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+    const money = (v) => Number(v || 0).toFixed(2);
+    const grandTotalNum = Number(sale.grandTotal || 0);
+    const tenderedNum = Number(tendered || 0);
+    const change = Math.max(0, (tenderedNum > 0 ? tenderedNum : grandTotalNum) - grandTotalNum);
+    const items = Array.isArray(sale.items) ? sale.items : [];
 
     container.innerHTML = `
       <div class="printable-receipt">
         <div class="receipt-header">
-          <div class="receipt-title">${settings.storeName}</div>
-          ${settings.tagline ? `<div style="font-size: 11px; margin-top: 2px;">${settings.tagline}</div>` : ""}
-          ${settings.address ? `<div style="font-size: 10px; margin-top: 2px;">${settings.address}</div>` : ""}
-          ${settings.phone ? `<div style="font-size: 10px;">Tel: ${settings.phone}</div>` : ""}
-          ${settings.taxId ? `<div style="font-size: 10px;">Tax ID: ${settings.taxId}</div>` : ""}
+          <div class="receipt-title">${esc(settings.storeName || "ApexFlow")}</div>
+          ${settings.tagline ? `<div style="font-size: 11px; margin-top: 2px;">${esc(settings.tagline)}</div>` : ""}
+          ${settings.address ? `<div style="font-size: 10px; margin-top: 2px;">${esc(settings.address)}</div>` : ""}
+          ${settings.phone ? `<div style="font-size: 10px;">Tel: ${esc(settings.phone)}</div>` : ""}
+          ${settings.taxId ? `<div style="font-size: 10px;">Tax ID: ${esc(settings.taxId)}</div>` : ""}
         </div>
 
         <div style="margin: 8px 0; font-size: 11px;">
-          <div><strong>INVOICE:</strong> ${sale.invoiceNumber}</div>
-          <div><strong>DATE:</strong> ${new Date(sale.timestamp).toLocaleString()}</div>
-          <div><strong>CUSTOMER:</strong> ${sale.customerName}</div>
-          <div><strong>PAYMENT:</strong> ${sale.paymentMethod}</div>
+          <div><strong>INVOICE:</strong> ${esc(sale.invoiceNumber || "-")}</div>
+          <div><strong>DATE:</strong> ${esc(new Date(sale.timestamp || Date.now()).toLocaleString())}</div>
+          <div><strong>CUSTOMER:</strong> ${esc(sale.customerName || "Walk-in Customer")}</div>
+          <div><strong>PAYMENT:</strong> ${esc(sale.paymentMethod || "Cash")}</div>
         </div>
 
         <table class="receipt-table">
@@ -535,12 +545,12 @@ class POSTerminal {
             </tr>
           </thead>
           <tbody>
-            ${sale.items.map(item => `
+            ${items.map(item => `
               <tr>
-                <td>${item.name}</td>
-                <td style="text-align:center;">${item.quantity}</td>
-                <td style="text-align:right;">${currency}${item.sellingPrice.toFixed(2)}</td>
-                <td style="text-align:right;">${currency}${item.lineTotal.toFixed(2)}</td>
+                <td>${esc(item.name || "Item")}</td>
+                <td style="text-align:center;">${Number(item.quantity || 0)}</td>
+                <td style="text-align:right;">${esc(currency)}${money(item.sellingPrice)}</td>
+                <td style="text-align:right;">${esc(currency)}${money(item.lineTotal !== undefined ? item.lineTotal : Number(item.sellingPrice || 0) * Number(item.quantity || 0))}</td>
               </tr>
             `).join("")}
           </tbody>
@@ -549,38 +559,38 @@ class POSTerminal {
         <div class="receipt-totals">
           <div class="receipt-line">
             <span>Subtotal:</span>
-            <span>${currency}${sale.subtotal.toFixed(2)}</span>
+            <span>${esc(currency)}${money(sale.subtotal)}</span>
           </div>
-          ${sale.discountPercent > 0 ? `
+          ${Number(sale.discountPercent || 0) > 0 ? `
             <div class="receipt-line">
-              <span>Discount (${sale.discountPercent}%):</span>
-              <span>-${currency}${sale.discountAmount.toFixed(2)}</span>
+              <span>Discount (${Number(sale.discountPercent)}%):</span>
+              <span>-${esc(currency)}${money(sale.discountAmount)}</span>
             </div>
           ` : ""}
           <div class="receipt-line">
-            <span>Tax / GST (${sale.taxPercent}%):</span>
-            <span>${currency}${sale.taxAmount.toFixed(2)}</span>
+            <span>Tax / GST (${Number(sale.taxPercent || 0)}%):</span>
+            <span>${esc(currency)}${money(sale.taxAmount)}</span>
           </div>
           <div class="receipt-line bold">
             <span>TOTAL:</span>
-            <span>${currency}${sale.grandTotal.toFixed(2)}</span>
+            <span>${esc(currency)}${money(grandTotalNum)}</span>
           </div>
-          ${sale.paymentMethod === "Cash" && tendered > 0 ? `
+          ${sale.paymentMethod === "Cash" && tenderedNum > 0 ? `
             <div class="receipt-line" style="margin-top: 4px; font-size: 11px;">
               <span>Cash Tendered:</span>
-              <span>${currency}${tendered.toFixed(2)}</span>
+              <span>${esc(currency)}${money(tenderedNum)}</span>
             </div>
             <div class="receipt-line" style="font-size: 11px;">
               <span>Change Returned:</span>
-              <span>${currency}${change.toFixed(2)}</span>
+              <span>${esc(currency)}${money(change)}</span>
             </div>
           ` : ""}
         </div>
 
         <div class="receipt-footer">
           <div style="font-weight: bold; margin-bottom: 3px;">THANK YOU FOR YOUR BUSINESS!</div>
-          <div>Please retain this receipt for warranty & returns.</div>
-          <div style="margin-top: 8px; font-size: 9px; letter-spacing: 2px;">*** ${sale.invoiceNumber} ***</div>
+          <div>Please retain this receipt for warranty &amp; returns.</div>
+          <div style="margin-top: 8px; font-size: 9px; letter-spacing: 2px;">*** ${esc(sale.invoiceNumber || "")} ***</div>
         </div>
       </div>
     `;

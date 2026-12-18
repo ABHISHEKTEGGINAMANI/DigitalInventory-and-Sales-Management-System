@@ -15,6 +15,7 @@ const DEFAULT_SETTINGS = {
   soundAlerts: true,
   autoPrintReceipt: true,
   autoPrintConfigured: true,
+  autoPrintExplicit: true,
   theme: "dark"
 };
 

@@ -65,8 +65,8 @@ class Store {
       if (!data) return DEFAULT_SETTINGS;
       const parsed = JSON.parse(data);
       const merged = { ...DEFAULT_SETTINGS, ...parsed };
-      // Upgrade legacy default (autoPrintReceipt: false before Settings toggle existed)
-      if (!parsed.autoPrintConfigured) {
+      // Upgrade legacy default (autoPrintReceipt: false before explicit toggle existed)
+      if (!parsed.autoPrintExplicit) {
         merged.autoPrintReceipt = true;
       }
       return merged;

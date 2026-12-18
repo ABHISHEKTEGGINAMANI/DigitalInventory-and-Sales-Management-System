@@ -216,7 +216,12 @@ class OfflineSyncManager {
     if (window.appStore) {
       const store = window.appStore;
       if (cloud.settings && typeof cloud.settings === "object" && Object.keys(cloud.settings).length > 0) {
-        const mergedSettings = { ...store.getSettings(), ...cloud.settings };
+        const localSettings = store.getSettings();
+        const incomingSettings = { ...cloud.settings };
+        if (!incomingSettings.autoPrintExplicit) {
+          delete incomingSettings.autoPrintReceipt;
+        }
+        const mergedSettings = { ...localSettings, ...incomingSettings };
         localStorage.setItem(store.STORAGE_KEYS.SETTINGS, JSON.stringify(mergedSettings));
         if (mergedSettings.theme) {
           document.documentElement.setAttribute("data-theme", mergedSettings.theme);
