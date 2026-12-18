@@ -409,7 +409,7 @@ class CustomerManager {
                 <div style="font-size:1.05rem; font-weight:700; color:var(--accent-secondary);">${currency}${inv.grandTotal.toFixed(2)}</div>
                 <div style="font-size:0.75rem; color:var(--text-muted);">${inv.items.length} items</div>
               </div>
-              <button class="btn btn-secondary btn-sm" onclick="analyticsManager.viewReceipt('${inv.id}')" title="Print Invoice">
+              <button class="btn btn-secondary btn-sm" onclick="analyticsManager.viewReceipt('${inv.id}', true)" title="Print Invoice">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
                 Bill
               </button>

@@ -281,6 +281,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const modalReceipt = document.getElementById("modal-receipt");
+    document.body.classList.add("is-printing-receipt");
     if (modalReceipt) modalReceipt.classList.add("active");
 
     // Close any other modals
@@ -290,7 +291,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const staleFrame = document.getElementById("apex-print-frame");
     if (staleFrame) staleFrame.remove();
 
-    // Flush DOM layout so the active receipt is immediately ready for browser print
+    // Flush DOM layout immediately (without transition delay) before printing
+    if (modalReceipt) void modalReceipt.offsetHeight;
     void receiptContainer.offsetHeight;
 
     const prevTitle = document.title;
@@ -299,6 +301,7 @@ document.addEventListener("DOMContentLoaded", () => {
       window.print();
     } finally {
       document.title = prevTitle;
+      document.body.classList.remove("is-printing-receipt");
     }
   };
 

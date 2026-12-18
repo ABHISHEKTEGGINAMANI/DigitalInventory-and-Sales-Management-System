@@ -382,33 +382,7 @@ class OfflineSyncManager {
   }
 
   bindUI() {
-    const pill = document.getElementById("sync-status-pill");
-    const authPill = document.getElementById("auth-cloud-pill");
-    const modal = document.getElementById("modal-sync-status");
-    const apiInput = document.getElementById("sync-api-url-input");
-    const btnSyncNow = document.getElementById("btn-sync-now");
-
-    const openModal = async () => {
-      if (apiInput) apiInput.value = this.hasCustomApiUrl() ? this.getApiBaseUrl() : (this.isLocalHostEnv() ? this.DEFAULT_API_URL : "");
-      await this.renderSyncQueueModal();
-      if (modal) modal.classList.add("active");
-    };
-
-    pill?.addEventListener("click", openModal);
-    authPill?.addEventListener("click", openModal);
-
-    btnSyncNow?.addEventListener("click", async () => {
-      if (apiInput) {
-        const val = apiInput.value.trim().replace(/\/+$/, "");
-        if (val) {
-          this.setApiBaseUrl(val);
-        } else {
-          localStorage.removeItem(this.API_BASE_KEY);
-        }
-      }
-      await this.syncNow({ manual: true });
-      await this.renderSyncQueueModal();
-    });
+    // Sync runs silently in the background; no API queue pill or modal UI needed
   }
 
   async hydrateLocalProductsFromStore() {
@@ -616,25 +590,17 @@ class OfflineSyncManager {
 
       this.serverReachable = true;
 
-      if (conflictCount > 0 && window.notifications) {
-        window.notifications.warning(
-          "Sync Conflict Detected",
-          `${conflictCount} offline stock movement(s) exceeded server stock. Click Sync Status to review.`
-        );
-      } else if (manual && window.notifications) {
-        window.notifications.success("Sync Complete", "Local IndexedDB cache and PostgreSQL backend are in sync.");
+      if (manual && window.notifications) {
+        window.notifications.success("Sync Complete", "Workspace and inventory changes are synced.");
       }
     } catch (err) {
       this.serverReachable = false;
       if (manual && window.notifications) {
-        window.notifications.warning("Sync Deferred", `Backend unavailable at ${apiBase}. Changes remain safely queued offline.`);
+        window.notifications.warning("Sync Deferred", `Backend unavailable at ${apiBase}. Changes remain saved locally.`);
       }
     } finally {
       this.isSyncing = false;
       await this.refreshSyncStatusUI();
-      if (document.getElementById("modal-sync-status")?.classList.contains("active")) {
-        await this.renderSyncQueueModal();
-      }
     }
   }
 
@@ -678,107 +644,11 @@ class OfflineSyncManager {
   }
 
   async refreshSyncStatusUI() {
-    const pill = document.getElementById("sync-status-pill");
-    const dot = document.getElementById("sync-status-dot");
-    const text = document.getElementById("sync-status-text");
-    const badge = document.getElementById("sync-pending-badge");
-    const authPill = document.getElementById("auth-cloud-pill");
-    const authDot = document.getElementById("auth-cloud-dot");
-    const authText = document.getElementById("auth-cloud-text");
-
-    const stats = await this.getQueueStats();
-    const online = navigator.onLine;
-
-    let label = "Online";
-    let modeClass = "";
-    if (this.isSyncing) {
-      label = "Syncing...";
-      modeClass = "is-syncing";
-    } else if (!online) {
-      label = "Offline";
-      modeClass = "is-offline";
-    } else if (stats.conflicts > 0) {
-      label = "Sync Conflict";
-      modeClass = "is-conflict";
-    } else if (this.cloudConnected) {
-      label = "Cloud Synced";
-    } else if (!this.serverReachable && stats.pending > 0) {
-      label = "API Queued";
-      modeClass = "is-offline";
-    } else {
-      label = "Local Mode";
-      modeClass = "is-offline";
-    }
-
-    if (pill && dot && text && badge) {
-      pill.classList.remove("is-offline", "is-syncing", "is-conflict");
-      if (modeClass) pill.classList.add(modeClass);
-      text.textContent = label;
-      const totalUnsynced = stats.total;
-      if (totalUnsynced > 0) {
-        badge.textContent = String(totalUnsynced);
-        badge.style.display = "inline-flex";
-      } else {
-        badge.style.display = "none";
-      }
-    }
-
-    if (authPill && authDot && authText) {
-      authPill.classList.remove("is-offline", "is-syncing", "is-conflict");
-      if (modeClass) authPill.classList.add(modeClass);
-      authText.textContent = this.cloudConnected ? "Cloud Synced" : (online ? "Connect Cloud Sync" : "Offline");
-    }
-  }
-
-  escapeHtml(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
+    // Background sync runs silently without API Queued indicator UI
   }
 
   async renderSyncQueueModal() {
-    const stats = await this.getQueueStats();
-    const stateEl = document.getElementById("sync-modal-conn-state");
-    const lastEl = document.getElementById("sync-modal-last-time");
-    const cachedEl = document.getElementById("sync-modal-cached-count");
-    const tbody = document.getElementById("sync-queue-body");
-
-    if (stateEl) {
-      stateEl.textContent = navigator.onLine
-        ? (this.cloudConnected ? "Cloud Synced" : (this.serverReachable ? "Online (Connected)" : "Local Mode Only"))
-        : "Offline";
-    }
-    if (lastEl) {
-      const ls = this.getLastSyncTime();
-      lastEl.textContent = ls ? new Date(ls).toLocaleString() : "Not synced yet";
-    }
-    if (cachedEl) cachedEl.textContent = `${stats.cachedProducts} SKUs`;
-
-    if (!tbody) return;
-    if (stats.items.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:1.5rem;color:var(--text-muted);">No pending or conflicted stock movements in IndexedDB queue.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = stats.items.map(ev => {
-      const isConflict = ev.status === "conflict_insufficient_stock";
-      const badgeCls = isConflict ? "badge-danger" : (ev.status === "error" ? "badge-warning" : "badge-secondary");
-      const safeId = this.escapeHtml(ev.client_event_id);
-      return `
-        <tr>
-          <td style="font-family:var(--font-mono);font-size:0.75rem;">${this.escapeHtml(ev.sku)}</td>
-          <td>${this.escapeHtml(ev.movement_type)} (${ev.quantity_delta > 0 ? "+" : ""}${Number(ev.quantity_delta)})</td>
-          <td><span class="badge ${badgeCls}">${this.escapeHtml(ev.status)}</span>${ev.detail ? `<div style="font-size:0.7rem;color:var(--text-muted);margin-top:2px;">${this.escapeHtml(ev.detail)}</div>` : ""}</td>
-          <td style="font-size:0.74rem;color:var(--text-muted);">${new Date(ev.timestamp).toLocaleString()}</td>
-          <td>
-            <button type="button" class="btn btn-outline-danger btn-sm" onclick="syncManager.resolveConflictEvent('${safeId}')">Dismiss</button>
-          </td>
-        </tr>
-      `;
-    }).join("");
+    // Sync queue modal removed from UI
   }
 }
 

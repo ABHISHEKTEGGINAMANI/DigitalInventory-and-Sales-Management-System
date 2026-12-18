@@ -1,5 +1,14 @@
 /* Print Stylesheet for Receipts & Invoices */
 
+body.is-printing-receipt #modal-receipt,
+body.is-printing-receipt #modal-receipt .modal-dialog {
+  transition: none !important;
+  animation: none !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: none !important;
+}
+
 @media print {
   @page {
     margin: 5mm;
@@ -9,6 +18,8 @@
   *, *::before, *::after {
     box-shadow: none !important;
     text-shadow: none !important;
+    transition: none !important;
+    animation: none !important;
   }
 
   html, body {

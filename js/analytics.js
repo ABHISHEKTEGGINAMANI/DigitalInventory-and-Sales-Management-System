@@ -418,10 +418,10 @@ class AnalyticsManager {
     }).join("");
   }
 
-  viewReceipt(transactionId) {
+  viewReceipt(transactionId, autoPrint = true) {
     const txn = window.appStore.getTransactions().find(t => t.id === transactionId);
     if (!txn) return;
-    window.posTerminal.showReceiptModal(txn, txn.grandTotal);
+    window.posTerminal.showReceiptModal(txn, txn.grandTotal, { autoPrint });
   }
 
   viewTransactionJSON(transactionId) {
